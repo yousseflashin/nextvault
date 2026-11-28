@@ -1,30 +1,30 @@
 {
   "schemaVersion": 2,
-  "version": "0.1.56",
-  "tag": "v0.1.56",
-  "publishedAt": "2026-11-28T19:23:56.997Z",
-  "releaseUrl": "https://github.com/yousseflashin/nextvault/releases/tag/v0.1.56",
+  "version": "0.1.57",
+  "tag": "v0.1.57",
+  "publishedAt": "2026-11-28T21:16:13.212Z",
+  "releaseUrl": "https://github.com/yousseflashin/nextvault/releases/tag/v0.1.57",
   "desktop": {
     "platform": "linux-x86_64",
     "arch": "x86_64",
     "format": "AppImage",
-    "filename": "NexVault-0.1.56-x86_64.AppImage",
-    "url": "https://github.com/yousseflashin/nextvault/releases/download/v0.1.56/NexVault-0.1.56-x86_64.AppImage",
-    "size": 132124652,
+    "filename": "NexVault-0.1.57-x86_64.AppImage",
+    "url": "https://github.com/yousseflashin/nextvault/releases/download/v0.1.57/NexVault-0.1.57-x86_64.AppImage",
+    "size": 132128725,
     "sizeFormatted": "126.0 MB",
-    "sha256": "891e72b1133d1c7c42b89128baf383fb84f1447983dfd89781d6817c38929c3c",
+    "sha256": "23753cf5a44c8a60ccce63e804db51bbcadfa50ac25856c2dec405aa04830eb5",
     "requirements": "Linux x86_64 · glibc 2.35+ (Ubuntu 22.04+, Debian 12+, Fedora 36+)"
   },
   "mobile": {
     "platform": "android",
     "arch": "universal",
     "format": "APK",
-    "filename": "NexVault-0.1.56.apk",
-    "url": "https://github.com/yousseflashin/nextvault/releases/download/v0.1.56/NexVault-0.1.56.apk",
-    "size": 13029204,
+    "filename": "NexVault-0.1.57.apk",
+    "url": "https://github.com/yousseflashin/nextvault/releases/download/v0.1.57/NexVault-0.1.57.apk",
+    "size": 13030488,
     "sizeFormatted": "12.4 MB",
-    "sha256": "fd7bfdc3d8b7d8e1c63989182ae63e4527ce64fff73abee2f8be6a28389bad57",
-    "versionCode": 101056,
+    "sha256": "9dbd0694c8f295304cbf5bebe6052dc407523467d074bc077810cb8671c24410",
+    "versionCode": 101057,
     "requirements": "Android 7.0+ (API 24+ · ARM64 / x86_64)"
   }
 }
