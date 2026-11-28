@@ -202,7 +202,52 @@ class SyncEngine {
             updatedAt: Number(localPwd.updatedAt ?? localPwd.updated_at) || 0
           };
 
-          if (compareLogicalClocks(remoteClock, localClock) > 0) {
+          // If credentials differ between peers, apply the "keep both" approach:
+          if (p.credential && localPwd.credential && p.credential !== localPwd.credential) {
+            // Both credentials have value: preserve the local entry and add the peer's version as an alternative
+            const isRemoteNewer = compareLogicalClocks(remoteClock, localClock) > 0;
+            if (isRemoteNewer) {
+              // Update existing with the newer remote password, and preserve the local one
+              const localAltUser = localPwd.username ? `${localPwd.username} (local)` : '(local)';
+              const alreadyHasAlt = passwords.some(x => normalizeDomain(x.service) === target && String(x.username || '').toLowerCase() === localAltUser.toLowerCase());
+              if (!alreadyHasAlt) {
+                passwords.push({
+                  ...localPwd,
+                  username: localAltUser
+                });
+              }
+              passwords[existingIdx] = {
+                service: p.service,
+                credential: p.credential,
+                username: pUser || localPwd.username || '',
+                otpSecret: p.otpSecret || localPwd.otpSecret || '',
+                createdAt: p.createdAt || localPwd.createdAt || new Date().toISOString(),
+                updatedAt: remoteUpdatedAt,
+                logicalCounter: remoteClock.counter,
+                peerId: remoteClock.peerId
+              };
+              stateChanged = true;
+              stats.appliedPasswords++;
+            } else {
+              // Local is newer or equal: keep local, and add incoming peer credential as an alternative
+              const remoteAltUser = pUser ? `${pUser} (synced)` : '(synced)';
+              const alreadyHasAlt = passwords.some(x => normalizeDomain(x.service) === target && String(x.username || '').toLowerCase() === remoteAltUser.toLowerCase());
+              if (!alreadyHasAlt) {
+                passwords.push({
+                  service: p.service,
+                  credential: p.credential,
+                  username: remoteAltUser,
+                  otpSecret: p.otpSecret || '',
+                  createdAt: p.createdAt || new Date().toISOString(),
+                  updatedAt: remoteUpdatedAt,
+                  logicalCounter: remoteClock.counter || 1,
+                  peerId: remoteClock.peerId
+                });
+                stateChanged = true;
+                stats.appliedPasswords++;
+              }
+            }
+          } else if (compareLogicalClocks(remoteClock, localClock) > 0) {
             passwords[existingIdx] = {
               service: p.service,
               credential: p.credential,
@@ -219,7 +264,7 @@ class SyncEngine {
             stats.skippedRecords++;
           }
         } else {
-          // New password entry
+          // New password entry - keeps both accounts under the same service
           passwords.push({
             service: p.service,
             credential: p.credential,

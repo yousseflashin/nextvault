@@ -666,8 +666,8 @@
             <div style="display: flex; align-items: center; gap: 0.35rem;">
               <span style="font-size: 0.72rem; color: var(--nv-muted);">Group By:</span>
               <select id="vault-group-select" class="nv-select nv-select-sm" onchange="filterVaultEntries()">
-                <option value="none" selected>No Grouping</option>
-                <option value="site">Site / Domain</option>
+                <option value="site" selected>Site / Domain</option>
+                <option value="none">No Grouping</option>
                 <option value="account">Account / User</option>
                 <option value="letter">First Letter (A-Z)</option>
               </select>
@@ -724,6 +724,8 @@
           <div id="vault-list">
             <div class="nv-empty">No credentials stored yet.</div>
           </div>
+          <!-- Vault Pagination -->
+          <div id="vault-pagination" class="nv-pagination-bar" style="display: none;"></div>
         </div>
 
         <!-- ==================== PAGE 2: AUTHENTICATOR (OTP) ==================== -->
@@ -792,6 +794,8 @@
           <div id="otp-list">
             <div class="nv-empty">No TOTP entries yet.</div>
           </div>
+          <!-- OTP Pagination -->
+          <div id="otp-pagination" class="nv-pagination-bar" style="display: none;"></div>
         </div>
 
         <!-- ==================== PAGE 3: NEXGRID SYNC ==================== -->

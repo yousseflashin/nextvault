@@ -264,7 +264,7 @@ function syncVaultToPeer(peerId, options = {}) {
   }
 }
 
-function broadcastCredentialDeleted(itemType, service, deletedAt = Date.now()) {
+function broadcastCredentialDeleted(itemType, service, deletedAt = Date.now(), username = '') {
   try {
     const targetPeerIds = new Set();
     const list = getTrustedDevices();
@@ -290,6 +290,7 @@ function broadcastCredentialDeleted(itemType, service, deletedAt = Date.now()) {
           type: 'credential-deleted',
           itemType,
           service,
+          username: username || '',
           deletedAt: effectiveDeletedAt,
           timestamp: effectiveDeletedAt
         });
@@ -305,6 +306,7 @@ function broadcastCredentialDeleted(itemType, service, deletedAt = Date.now()) {
           type: 'credential-deleted',
           itemType,
           service,
+          username: username || '',
           deletedAt: effectiveDeletedAt,
           timestamp: effectiveDeletedAt
         });
@@ -313,7 +315,7 @@ function broadcastCredentialDeleted(itemType, service, deletedAt = Date.now()) {
       }
     }
 
-    console.log(`[Desktop] Broadcasted deletion of ${itemType} "${service}" to ${targetPeerIds.size} peer(s) + room`);
+    console.log(`[Desktop] Broadcasted deletion of ${itemType} "${service}" (${username || 'all'}) to ${targetPeerIds.size} peer(s) + room`);
   } catch (err) {
     console.error('[Desktop] Failed to broadcast deletion:', err);
   }
@@ -424,6 +426,7 @@ async function autoStartNexGrid() {
       nexGrid.deviceName = 'NextVault Desktop Mesh Node';
       console.log(`[Desktop] Auto-connecting NexGrid mesh on ${nexGrid.relayUrl}...`);
       const peers = await nexGrid.discoverPeers(token);
+      broadcastVaultToPeers();
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('grid-status', { status: 'connected', relayUrl: nexGrid.relayUrl, peers });
       }
@@ -590,11 +593,11 @@ function handleRemoteCredentialDeleted(peerId, message) {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('vault-updated');
       }
     } else {
-      const localPwd = nexVaultDatabase.getPassword(user.id, message.service);
+      const localPwd = nexVaultDatabase.getPassword(user.id, message.service, message.username);
       const localUpdatedAt = localPwd ? (Number(localPwd.updated_at) || (localPwd.created_at ? new Date(localPwd.created_at).getTime() : 0)) : 0;
       if (deletedAt >= localUpdatedAt) {
-        nexVaultDatabase.deletePassword(user.id, message.service, deletedAt);
-        console.log(`[Desktop] Successfully deleted password "${message.service}" requested by peer ${peerId}`);
+        nexVaultDatabase.deletePassword(user.id, message.service, message.username || '', deletedAt);
+        console.log(`[Desktop] Successfully deleted password "${message.service}" (${message.username || 'all'}) requested by peer ${peerId}`);
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('vault-updated');
       }
     }
@@ -1065,15 +1068,15 @@ ipcMain.handle('list-passwords', async () => {
   }
 });
 
-ipcMain.handle('delete-password', async (event, serviceName) => {
+ipcMain.handle('delete-password', async (event, serviceName, username = '') => {
   try {
     const context = nexVaultSecurity.getUserContext();
     if (!context) throw new Error('User is not authenticated');
     const user = nexVaultDatabase.getUser(context.username);
     if (!user) throw new Error('User not found');
     const now = Date.now();
-    nexVaultDatabase.deletePassword(user.id, serviceName, now);
-    broadcastCredentialDeleted('password', serviceName, now);
+    nexVaultDatabase.deletePassword(user.id, serviceName, username, now);
+    broadcastCredentialDeleted('password', serviceName, now, username);
     broadcastVaultToPeers();
     return { success: true };
   } catch (error) {
@@ -1147,14 +1150,14 @@ ipcMain.handle('delete-all-vault', async () => {
   }
 });
 
-ipcMain.handle('get-password', async (event, serviceName) => {
+ipcMain.handle('get-password', async (event, serviceName, username = '') => {
   try {
     const context = nexVaultSecurity.getUserContext();
     if (!context) throw new Error('User is not authenticated');
     const user = nexVaultDatabase.getUser(context.username);
     if (!user) throw new Error('User not found');
     
-    const result = nexVaultDatabase.getPassword(user.id, serviceName);
+    const result = nexVaultDatabase.getPassword(user.id, serviceName, username);
     if (!result) return { success: false, error: 'Password not found' };
     
     const decrypted = nexVaultDatabase.decryptData(

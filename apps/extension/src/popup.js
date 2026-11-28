@@ -153,22 +153,82 @@ async function triggerConnect() {
 connectButton.addEventListener('click', triggerConnect);
 
 // Vault Search
+let extensionSearchEntries = [];
+let extensionSearchPage = 1;
+const EXTENSION_PAGE_SIZE = 5;
+
+window.copyExtensionPassword = async function(service) {
+  try {
+    const res = await chrome.runtime.sendMessage({ action: 'get-password', service });
+    if (res && res.success && res.password) {
+      await navigator.clipboard.writeText(res.password);
+      setStatus('Password copied for ' + service);
+    }
+  } catch {}
+};
+
+function renderExtensionSearchResults() {
+  if (!extensionSearchEntries.length) {
+    setResult('<span class="nv-dim">>> No matches found</span>');
+    return;
+  }
+  const totalPages = Math.ceil(extensionSearchEntries.length / EXTENSION_PAGE_SIZE);
+  const curPage = Math.min(Math.max(1, extensionSearchPage), totalPages);
+  const pageItems = extensionSearchEntries.slice((curPage - 1) * EXTENSION_PAGE_SIZE, curPage * EXTENSION_PAGE_SIZE);
+
+  let html = pageItems.map(en =>
+    `<div style="padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.06);display:flex;justify-content:space-between;align-items:center;">` +
+    `<div>` +
+    `<strong>${escapeHtml(en.service)}</strong>` +
+    (en.username ? ` <div style="color:var(--nv-primary);font-size:11px">👤 ${escapeHtml(en.username)}</div>` : '') +
+    `</div>` +
+    `<button class="nv-btn nv-btn-ghost nv-btn-sm" style="font-size:10px;padding:2px 6px;" onclick="copyExtensionPassword('${escapeHtml(en.service)}')">Copy</button>` +
+    `</div>`
+  ).join('');
+
+  if (totalPages > 1) {
+    html += `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:11px;color:var(--nv-muted);">
+        <span>Page ${curPage} of ${totalPages} (${extensionSearchEntries.length} items)</span>
+        <div style="display:flex;gap:4px;">
+          <button class="nv-btn nv-btn-ghost nv-btn-sm" style="font-size:10px;padding:2px 6px;" ${curPage <= 1 ? 'disabled' : ''} id="ext-prev-page">‹ Prev</button>
+          <button class="nv-btn nv-btn-ghost nv-btn-sm" style="font-size:10px;padding:2px 6px;" ${curPage >= totalPages ? 'disabled' : ''} id="ext-next-page">Next ›</button>
+        </div>
+      </div>
+    `;
+  }
+  setResult(html);
+
+  document.getElementById('ext-prev-page')?.addEventListener('click', () => {
+    if (extensionSearchPage > 1) {
+      extensionSearchPage--;
+      renderExtensionSearchResults();
+    }
+  });
+  document.getElementById('ext-next-page')?.addEventListener('click', () => {
+    if (extensionSearchPage < totalPages) {
+      extensionSearchPage++;
+      renderExtensionSearchResults();
+    }
+  });
+}
+
 searchInput.addEventListener('input', async () => {
   const q = searchInput.value.trim();
   if (!q) {
+    extensionSearchEntries = [];
+    extensionSearchPage = 1;
     setResult('<span class="nv-dim">>> Type to search credentials...</span>');
     return;
   }
   try {
     const response = await chrome.runtime.sendMessage({ action: 'search-vault', query: q });
     if (response && response.entries && response.entries.length) {
-      setResult(response.entries.map(en =>
-        `<div style="padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.06)">` +
-        `<strong>${escapeHtml(en.service)}</strong>` +
-        (en.username ? ` <span style="color:var(--nv-primary);font-size:11px">(${escapeHtml(en.username)})</span>` : '') +
-        `</div>`
-      ).join(''));
+      extensionSearchEntries = response.entries;
+      extensionSearchPage = 1;
+      renderExtensionSearchResults();
     } else {
+      extensionSearchEntries = [];
       setResult('<span class="nv-dim">>> No matches for "' + escapeHtml(q) + '"</span>');
     }
   } catch (err) {

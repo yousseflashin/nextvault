@@ -1072,12 +1072,13 @@ function notifyVaultUpdated() {
   });
 }
 
-function handleCredentialDeleted(data: { itemType: 'password' | 'otp'; service: string; deletedAt?: number; timestamp?: number }) {
+function handleCredentialDeleted(data: { itemType: 'password' | 'otp'; service: string; username?: string; deletedAt?: number; timestamp?: number }) {
   if (!data || !data.service) return;
   const state = loadVault();
   if (!state) return;
 
   const target = normalizeDomain(data.service);
+  const targetUser = String(data.username || '').trim().toLowerCase();
   const deletedAt = Number(data.deletedAt) || Number(data.timestamp) || Date.now();
   if (!state.deletedRecords) state.deletedRecords = [];
 
@@ -1093,7 +1094,11 @@ function handleCredentialDeleted(data: { itemType: 'password' | 'otp'; service: 
       }
     }
   } else {
-    const localIdx = state.passwords.findIndex(p => normalizeDomain(p.service) === target);
+    const localIdx = state.passwords.findIndex(p => {
+      if (normalizeDomain(p.service) !== target) return false;
+      if (targetUser) return (p.username || '').trim().toLowerCase() === targetUser;
+      return true;
+    });
     if (localIdx >= 0) {
       const localUpdatedAt = Number(state.passwords[localIdx].updatedAt) || (state.passwords[localIdx].createdAt ? new Date(state.passwords[localIdx].createdAt).getTime() : 0);
       if (deletedAt >= localUpdatedAt) {
@@ -1680,15 +1685,22 @@ export function initMobileVault() {
 
       const cleanService = service.trim();
       const target = normalizeDomain(cleanService);
+      const cleanUser = username.trim();
+      const cleanUserLower = cleanUser.toLowerCase();
       const now = Date.now();
-      const existingIdx = state.passwords.findIndex(p => normalizeDomain(p.service) === target);
+      const existingIdx = state.passwords.findIndex(p => {
+        if (normalizeDomain(p.service) !== target) return false;
+        const u = (p.username || '').trim().toLowerCase();
+        if (cleanUserLower && u) return u === cleanUserLower;
+        return !cleanUserLower && !u;
+      });
       const nextCounter = logicalCounter > 0 ? logicalCounter : ((existingIdx >= 0 ? state.passwords[existingIdx].logicalCounter || 0 : 0) + 1);
       const effectivePeerId = peerId || state.devicePublicKey;
 
       const entry: StoredCredential = {
         service: cleanService,
         credential,
-        username: username.trim(),
+        username: cleanUser,
         otpSecret: otpSecret || (existingIdx >= 0 ? state.passwords[existingIdx].otpSecret : ''),
         createdAt: existingIdx >= 0 ? state.passwords[existingIdx].createdAt : new Date().toISOString(),
         updatedAt: now,
@@ -1731,25 +1743,40 @@ export function initMobileVault() {
       };
     },
 
-    async getPassword(service: string) {
+    async getPassword(service: string, username = '') {
       const state = loadVault();
       if (!state) return { success: false, error: 'Vault is locked' };
       const target = normalizeDomain(service);
-      const entry = state.passwords.find(p => normalizeDomain(p.service) === target);
+      const cleanUser = username.trim().toLowerCase();
+      const entry = state.passwords.find(p => {
+        if (normalizeDomain(p.service) !== target) return false;
+        if (cleanUser) return (p.username || '').trim().toLowerCase() === cleanUser;
+        return true;
+      });
       if (!entry) return { success: false, error: 'Not found' };
       return { success: true, password: entry.credential, username: entry.username || '', otpSecret: entry.otpSecret || '' };
     },
 
-    async deletePassword(service: string) {
+    async deletePassword(service: string, username = '') {
       const state = loadVault();
       if (!state) throw new Error('Vault is locked');
       const target = normalizeDomain(service);
+      const cleanUser = username.trim().toLowerCase();
       const now = Date.now();
-      const existingIdx = state.passwords.findIndex(p => normalizeDomain(p.service) === target);
+      const existingIdx = state.passwords.findIndex(p => {
+        if (normalizeDomain(p.service) !== target) return false;
+        if (cleanUser) return (p.username || '').trim().toLowerCase() === cleanUser;
+        return true;
+      });
       const nextCounter = (existingIdx >= 0 ? state.passwords[existingIdx].logicalCounter || 0 : 0) + 1;
       const effectivePeerId = state.devicePublicKey;
 
-      state.passwords = state.passwords.filter(p => normalizeDomain(p.service) !== target);
+      if (cleanUser) {
+        state.passwords = state.passwords.filter(p => !(normalizeDomain(p.service) === target && (p.username || '').trim().toLowerCase() === cleanUser));
+      } else {
+        state.passwords = state.passwords.filter(p => normalizeDomain(p.service) !== target);
+      }
+
       if (!state.deletedRecords) state.deletedRecords = [];
       const existingTombIdx = state.deletedRecords.findIndex(d => normalizeDomain(d.service) === target && d.type === 'password');
       if (existingTombIdx >= 0) {
@@ -1764,13 +1791,14 @@ export function initMobileVault() {
 
       if (activeSocket && activeSocket.readyState === WebSocket.OPEN) {
         const peers = getActiveAndTrustedPeers(state);
-        console.log(`[Mobile] Broadcasting password deletion of "${service}" to ${peers.length} peer(s):`, peers);
+        console.log(`[Mobile] Broadcasting password deletion of "${service}" (${username || 'all'}) to ${peers.length} peer(s):`, peers);
         for (const peerId of peers) {
           broadcastVaultToPeer(peerId, activeSocket, false);
           sendPeerMessage(peerId, {
             type: 'credential-deleted',
             itemType: 'password',
             service: service.trim(),
+            username: username.trim(),
             deletedAt: now,
             timestamp: now
           }, state, activeSocket);
@@ -1780,10 +1808,12 @@ export function initMobileVault() {
           type: 'credential-deleted',
           itemType: 'password',
           service: service.trim(),
+          username: username.trim(),
           deletedAt: now,
           timestamp: now
         }, state, activeSocket);
       }
+
       return { success: true };
     },
 
@@ -2113,8 +2143,8 @@ export function initMobileVault() {
       const state = loadVault();
       if (!state) return { success: false, error: 'Vault is locked' };
       let sentCount = 0;
-      const peers = getActiveAndTrustedPeers(state);
-      if (activeSocket && activeSocket.readyState === WebSocket.OPEN && peers.length > 0) {
+      if (activeSocket && activeSocket.readyState === WebSocket.OPEN) {
+        const peers = getActiveAndTrustedPeers(state);
         for (const peerId of peers) {
           activeSocket.send(JSON.stringify({
             type: 'signal',
@@ -2127,6 +2157,17 @@ export function initMobileVault() {
           }));
           sentCount++;
         }
+        // Always broadcast a sync-request and full vault state to the room '*'
+        activeSocket.send(JSON.stringify({
+          type: 'signal',
+          to: '*',
+          payload: {
+            type: 'vault-sync-request',
+            fromDeviceId: state.devicePublicKey,
+            publicKey: state.x25519PublicKey
+          }
+        }));
+        broadcastVaultToPeer('*', activeSocket, false);
       }
       return {
         success: true,

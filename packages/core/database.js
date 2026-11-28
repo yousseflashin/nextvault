@@ -251,7 +251,7 @@ class NexVaultDatabase {
   }
 
   /**
-   * Add or update password for user
+   * Add or update password for user (preserves distinct accounts for the same service)
    */
   addPassword(userId, serviceName, passwordPlainText, encryptionKey, username = '', updatedAt = Date.now(), logicalCounter = 0, peerId = '', otpSecret = '') {
     const passwordHash = this.hashPassword(passwordPlainText);
@@ -259,8 +259,9 @@ class NexVaultDatabase {
     const encryptedData = this.encryptData(passwordPlainText, encryptionKey, iv);
     const effectiveUpdatedAt = Number(updatedAt) || Date.now();
     const clean = this.normalizeDomain(serviceName);
+    const cleanUser = String(username || '').trim();
 
-    const existing = this.getPassword(userId, serviceName);
+    const existing = this.getPassword(userId, serviceName, cleanUser);
     const nextCounter = logicalCounter > 0 ? Number(logicalCounter) : ((existing?.logical_counter || 0) + 1);
     const effectivePeerId = peerId || existing?.peer_id || '';
     const effectiveOtpSecret = otpSecret || existing?.otp_secret || '';
@@ -270,12 +271,12 @@ class NexVaultDatabase {
         UPDATE passwords 
         SET service_name = ?, username = ?, password_hash = ?, iv = ?, encrypted_data = ?, updated_at = ?, logical_counter = ?, peer_id = ?, otp_secret = ?, created_at = CURRENT_TIMESTAMP
         WHERE id = ?
-      `).run(serviceName, username, passwordHash, iv, encryptedData, effectiveUpdatedAt, nextCounter, effectivePeerId, effectiveOtpSecret, existing.id);
+      `).run(serviceName, cleanUser, passwordHash, iv, encryptedData, effectiveUpdatedAt, nextCounter, effectivePeerId, effectiveOtpSecret, existing.id);
     } else {
       this.getDb().prepare(`
         INSERT INTO passwords (user_id, service_name, username, password_hash, iv, encrypted_data, updated_at, logical_counter, peer_id, otp_secret)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(userId, serviceName, username, passwordHash, iv, encryptedData, effectiveUpdatedAt, nextCounter, effectivePeerId, effectiveOtpSecret);
+      `).run(userId, serviceName, cleanUser, passwordHash, iv, encryptedData, effectiveUpdatedAt, nextCounter, effectivePeerId, effectiveOtpSecret);
     }
 
     // Clear any tombstone for this service name that is older than or equal to this update
@@ -293,24 +294,37 @@ class NexVaultDatabase {
   /**
    * Delete password for user and service with timestamp and logical clock
    */
-  deletePassword(userId, serviceName, deletedAt = Date.now(), logicalCounter = 0, peerId = '') {
+  deletePassword(userId, serviceName, username = '', deletedAt = Date.now(), logicalCounter = 0, peerId = '') {
     if (!serviceName) return;
     const effectiveDeletedAt = Number(deletedAt) || Date.now();
     const raw = String(serviceName).trim();
     const clean = this.normalizeDomain(raw);
     const baseName = clean.includes('.') ? clean.split('.')[0] : clean;
-    const existing = this.getPassword(userId, serviceName);
+    const cleanUser = String(username || '').trim();
+    const existing = this.getPassword(userId, serviceName, cleanUser);
     const nextCounter = logicalCounter > 0 ? Number(logicalCounter) : ((existing?.logical_counter || 0) + 1);
 
-    this.getDb().prepare(`
-      DELETE FROM passwords 
-      WHERE user_id = ? AND (
-        LOWER(TRIM(service_name)) = LOWER(?)
-        OR LOWER(TRIM(service_name)) = LOWER(?)
-        OR LOWER(TRIM(service_name)) = LOWER(?)
-        OR LOWER(service_name) LIKE '%' || LOWER(?) || '%'
-      )
-    `).run(userId, raw, clean, baseName, clean);
+    if (cleanUser) {
+      this.getDb().prepare(`
+        DELETE FROM passwords 
+        WHERE user_id = ? AND (
+          LOWER(TRIM(service_name)) = LOWER(?)
+          OR LOWER(TRIM(service_name)) = LOWER(?)
+          OR LOWER(TRIM(service_name)) = LOWER(?)
+          OR LOWER(service_name) LIKE '%' || LOWER(?) || '%'
+        ) AND LOWER(TRIM(username)) = LOWER(?)
+      `).run(userId, raw, clean, baseName, clean, cleanUser);
+    } else {
+      this.getDb().prepare(`
+        DELETE FROM passwords 
+        WHERE user_id = ? AND (
+          LOWER(TRIM(service_name)) = LOWER(?)
+          OR LOWER(TRIM(service_name)) = LOWER(?)
+          OR LOWER(TRIM(service_name)) = LOWER(?)
+          OR LOWER(service_name) LIKE '%' || LOWER(?) || '%'
+        )
+      `).run(userId, raw, clean, baseName, clean);
+    }
 
     try {
       this.getDb().prepare(`
@@ -329,7 +343,7 @@ class NexVaultDatabase {
             deleted_at = excluded.deleted_at,
             logical_counter = MAX(deleted_records.logical_counter, excluded.logical_counter),
             peer_id = excluded.peer_id
-        `).run(userId, raw, effectiveDeletedAt, nextCounter, peerId);
+        `).run(userId, raw.toLowerCase(), effectiveDeletedAt, nextCounter, peerId);
       }
     } catch {}
   }
@@ -459,15 +473,41 @@ class NexVaultDatabase {
   }
 
   /**
-   * Get password for user and service (smart domain and service matching)
+   * Get password for user and service (smart domain and service matching, with optional username)
    */
-  getPassword(userId, serviceName) {
+  getPassword(userId, serviceName, username = null) {
     if (!serviceName) return null;
     const clean = this.normalizeDomain(serviceName);
     const baseName = clean.includes('.') ? clean.split('.')[0] : clean;
+    const targetUser = username !== null && username !== undefined && String(username).trim() !== ''
+      ? String(username).trim().toLowerCase()
+      : null;
+
+    if (targetUser) {
+      return this.getDb().prepare(`
+        SELECT id, username, password_hash, iv, encrypted_data, service_name, updated_at, created_at, logical_counter, peer_id, otp_secret
+        FROM passwords 
+        WHERE user_id = ? AND (
+          LOWER(service_name) = LOWER(?)
+          OR LOWER(service_name) = LOWER(?)
+          OR LOWER(service_name) = LOWER(?)
+          OR LOWER(?) LIKE '%' || LOWER(service_name) || '%'
+          OR LOWER(service_name) LIKE '%' || LOWER(?) || '%'
+        ) AND LOWER(TRIM(username)) = ?
+        ORDER BY 
+          CASE 
+            WHEN LOWER(service_name) = LOWER(?) THEN 1
+            WHEN LOWER(service_name) = LOWER(?) THEN 2
+            WHEN LOWER(service_name) = LOWER(?) THEN 3
+            ELSE 4
+          END,
+          LENGTH(service_name) DESC
+        LIMIT 1
+      `).get(userId, serviceName, clean, baseName, clean, clean, targetUser, serviceName, clean, baseName);
+    }
 
     return this.getDb().prepare(`
-      SELECT id, username, password_hash, iv, encrypted_data, service_name, updated_at, created_at 
+      SELECT id, username, password_hash, iv, encrypted_data, service_name, updated_at, created_at, logical_counter, peer_id, otp_secret
       FROM passwords 
       WHERE user_id = ? AND (
         LOWER(service_name) = LOWER(?)

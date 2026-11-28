@@ -139,4 +139,52 @@ describe('Universal Synchronization Engine', () => {
       isDeleted: false
     });
   });
+
+  test('keeps both accounts when syncing multiple distinct accounts for the same service (Google-style multi-account)', () => {
+    const local = {
+      passwords: [
+        { service: 'google.com', credential: 'pass-user1', username: 'user1@gmail.com', logicalCounter: 1, peerId: 'desktop' }
+      ],
+      otps: [],
+      deletedRecords: []
+    };
+
+    const incoming = {
+      passwords: [
+        { service: 'https://accounts.google.com', credential: 'pass-user2', username: 'user2@gmail.com', logicalCounter: 1, peerId: 'mobile' }
+      ]
+    };
+
+    const result = SyncEngine.reconcileVaultData(local, incoming, 'mobile');
+    expect(result.stateChanged).toBe(true);
+    expect(result.passwords.length).toBe(2);
+    const user1 = result.passwords.find(p => p.username === 'user1@gmail.com');
+    const user2 = result.passwords.find(p => p.username === 'user2@gmail.com');
+    expect(user1).toBeDefined();
+    expect(user1.credential).toBe('pass-user1');
+    expect(user2).toBeDefined();
+    expect(user2.credential).toBe('pass-user2');
+  });
+
+  test('applies keep-both strategy when peer provides conflicting password for same account', () => {
+    const local = {
+      passwords: [
+        { service: 'google.com', credential: 'local-password', username: 'admin@google.com', logicalCounter: 2, peerId: 'desktop', updatedAt: 2000 }
+      ],
+      otps: [],
+      deletedRecords: []
+    };
+
+    const incoming = {
+      passwords: [
+        { service: 'google.com', credential: 'remote-password', username: 'admin@google.com', logicalCounter: 3, peerId: 'mobile', updatedAt: 3000 }
+      ]
+    };
+
+    const result = SyncEngine.reconcileVaultData(local, incoming, 'mobile');
+    expect(result.stateChanged).toBe(true);
+    expect(result.passwords.length).toBe(2);
+    expect(result.passwords.some(p => p.credential === 'remote-password')).toBe(true);
+    expect(result.passwords.some(p => p.credential === 'local-password')).toBe(true);
+  });
 });

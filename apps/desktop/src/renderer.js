@@ -241,25 +241,28 @@
 
     // Vault Credentials Management
     let editingVaultService = null;
+    let editingVaultUsername = null;
 
-    function openCredentialModal(service = null) {
+    function openCredentialModal(service = null, username = null) {
       editingVaultService = service;
+      editingVaultUsername = username;
       const modal = $('credential-modal');
       if (!modal) return;
-      if (service) {
+      if (service && username !== null) {
         if ($('credential-modal-title')) $('credential-modal-title').textContent = 'Edit Credential';
         if ($('save-cred-btn')) $('save-cred-btn').textContent = 'Update Credential';
       } else {
         if ($('credential-modal-title')) $('credential-modal-title').textContent = 'New Credential';
         if ($('save-cred-btn')) $('save-cred-btn').textContent = 'Save Credential';
-        $('service').value = '';
+        $('service').value = service || '';
         $('vault-username').value = '';
         $('vault-password').value = '';
         updatePasswordStrengthMeter('');
       }
       modal.style.display = 'flex';
       setTimeout(() => {
-        if (service) $('vault-password')?.focus();
+        if (service && !username) $('vault-username')?.focus();
+        else if (service) $('vault-password')?.focus();
         else $('service')?.focus();
       }, 50);
     }
@@ -268,6 +271,7 @@
       const modal = $('credential-modal');
       if (modal) modal.style.display = 'none';
       editingVaultService = null;
+      editingVaultUsername = null;
     }
 
     function toggleAddCredentialForm() {
@@ -315,13 +319,13 @@
       }
     }
 
-    async function editPassword(service) {
+    async function editPassword(service, username = '') {
       try {
-        const r = await window.nexVault.getPassword(service);
+        const r = await window.nexVault.getPassword(service, username);
         if (!r.success) throw new Error(r.error || 'Credential not found');
-        openCredentialModal(service);
+        openCredentialModal(service, r.username || username || '');
         $('service').value = service;
-        $('vault-username').value = r.username || '';
+        $('vault-username').value = r.username || username || '';
         $('vault-password').value = r.password || '';
         updatePasswordStrengthMeter(r.password || '');
       } catch (e) {
@@ -347,8 +351,8 @@
       try {
         const r = await window.nexVault.addPassword(s, p, u);
         if (r.success) {
-          if (editingVaultService && editingVaultService !== s) {
-            await window.nexVault.deletePassword(editingVaultService);
+          if (editingVaultService && (editingVaultService !== s || (editingVaultUsername !== null && editingVaultUsername !== u))) {
+            await window.nexVault.deletePassword(editingVaultService, editingVaultUsername || '');
           }
           setStatus(editingVaultService ? 'Credential updated' : 'Credential saved');
           closeCredentialModal();
@@ -390,11 +394,91 @@
       } catch (e) { setStatus('Error: ' + e.message); }
     }
 
-    function filterVaultEntries() {
+    let vaultCurrentPage = 1;
+    let vaultPageSize = 10;
+    let otpCurrentPage = 1;
+    let otpPageSize = 10;
+
+    function renderPaginationBar(containerEl, currentPage, totalItems, pageSize, onPageChangeName, onPageSizeChangeName, itemLabel = 'items') {
+      if (!containerEl) return;
+      if (totalItems <= 0) {
+        containerEl.style.display = 'none';
+        containerEl.innerHTML = '';
+        return;
+      }
+      containerEl.style.display = 'flex';
+
+      const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+      const curPage = Math.min(Math.max(1, currentPage), totalPages);
+
+      const startIdx = (curPage - 1) * pageSize + 1;
+      const endIdx = Math.min(totalItems, curPage * pageSize);
+
+      let pagesHtml = '';
+      const maxButtons = 5;
+      let startP = Math.max(1, curPage - Math.floor(maxButtons / 2));
+      let endP = Math.min(totalPages, startP + maxButtons - 1);
+      if (endP - startP + 1 < maxButtons) {
+        startP = Math.max(1, endP - maxButtons + 1);
+      }
+
+      for (let p = startP; p <= endP; p++) {
+        pagesHtml += `<button class="nv-btn nv-btn-ghost nv-pagination-btn ${p === curPage ? 'active' : ''}" onclick="${onPageChangeName}(${p})">${p}</button>`;
+      }
+
+      containerEl.innerHTML = `
+        <div class="nv-pagination-info">
+          <span>Showing <strong>${startIdx}–${endIdx}</strong> of <strong>${totalItems}</strong> ${escapeHtml(itemLabel)}</span>
+          <span style="margin: 0 0.5rem; opacity: 0.3;">|</span>
+          <span>Per page:</span>
+          <select class="nv-select nv-select-sm" style="padding: 0.15rem 0.4rem; font-size: 0.72rem;" onchange="${onPageSizeChangeName}(parseInt(this.value, 10))">
+            <option value="5" ${pageSize === 5 ? 'selected' : ''}>5</option>
+            <option value="10" ${pageSize === 10 ? 'selected' : ''}>10</option>
+            <option value="25" ${pageSize === 25 ? 'selected' : ''}>25</option>
+            <option value="50" ${pageSize === 50 ? 'selected' : ''}>50</option>
+            <option value="100" ${pageSize === 100 ? 'selected' : ''}>100</option>
+          </select>
+        </div>
+        <div class="nv-pagination-controls">
+          <button class="nv-btn nv-btn-ghost nv-pagination-btn" ${curPage <= 1 ? 'disabled style="opacity: 0.4; cursor: not-allowed;"' : ''} onclick="${onPageChangeName}(${curPage - 1})">
+            ‹ Prev
+          </button>
+          ${pagesHtml}
+          <button class="nv-btn nv-btn-ghost nv-pagination-btn" ${curPage >= totalPages ? 'disabled style="opacity: 0.4; cursor: not-allowed;"' : ''} onclick="${onPageChangeName}(${curPage + 1})">
+            Next ›
+          </button>
+        </div>
+      `;
+    }
+
+    window.setVaultPage = function(p) {
+      vaultCurrentPage = p;
+      filterVaultEntries(false);
+    };
+
+    window.setVaultPageSize = function(s) {
+      vaultPageSize = s;
+      vaultCurrentPage = 1;
+      filterVaultEntries(false);
+    };
+
+    window.setOtpPage = function(p) {
+      otpCurrentPage = p;
+      filterOTPEntries(false);
+    };
+
+    window.setOtpPageSize = function(s) {
+      otpPageSize = s;
+      otpCurrentPage = 1;
+      filterOTPEntries(false);
+    };
+
+    function filterVaultEntries(resetPage = true) {
+      if (resetPage) vaultCurrentPage = 1;
       const q = ($('vault-search-input')?.value || '').toLowerCase().trim();
       const filterType = $('vault-filter-select')?.value || 'all';
       const sortType = $('vault-sort-select')?.value || 'date-desc';
-      const groupMode = $('vault-group-select')?.value || 'none';
+      const groupMode = $('vault-group-select')?.value || 'site';
 
       let filtered = cachedVaultEntries.filter(e => {
         if (q) {
@@ -433,33 +517,37 @@
     function renderVaultItemHtml(e) {
       const initial = (e.service.charAt(0) || 'V').toUpperCase();
       const encService = encodeURIComponent(e.service);
-      const encUser = e.username ? encodeURIComponent(e.username) : '';
+      const encUser = encodeURIComponent(e.username || '');
+      const btnPassId = `btn-pass-${encService}-${encUser}`;
+      const btnUserId = `btn-user-${encUser}-${encService}`;
       return `
         <div class="vault-item">
           <div style="display: flex; align-items: center; gap: 0.85rem; flex: 1; min-width: 0;">
             <div class="nv-avatar-monogram">${escapeHtml(initial)}</div>
             <div class="vault-item-info" style="min-width: 0;">
-              <div class="vault-service" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(e.service)}</div>
+              <div class="vault-service" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                ${e.username ? `<span style="font-weight: 600; color: #fff;">👤 ${escapeHtml(e.username)}</span> <span style="font-size: 0.72rem; color: var(--nv-muted);">(${escapeHtml(e.service)})</span>` : escapeHtml(e.service)}
+              </div>
               <div class="vault-meta">
-                ${e.username ? `<span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">👤 ${escapeHtml(e.username)}</span>` : '<span style="color: var(--nv-muted);">No username</span>'}
+                <span style="font-family: var(--nv-font-mono); color: var(--nv-muted); font-size: 0.75rem;">••••••••••••</span>
                 <span class="nv-muted">•</span>
-                <span>${new Date(e.createdAt).toLocaleDateString()}</span>
+                <span>${new Date(e.createdAt || Date.now()).toLocaleDateString()}</span>
               </div>
             </div>
           </div>
           <div class="vault-actions">
-            <button class="nv-btn nv-btn-sm" id="btn-pass-${encService}" onclick="copyPassword(decodeURIComponent('${encService}'))" title="Copy password">
+            <button class="nv-btn nv-btn-sm" id="${btnPassId}" onclick="copyPassword(decodeURIComponent('${encService}'), decodeURIComponent('${encUser}'))" title="Copy password">
               Copy Password
             </button>
             ${e.username ? `
-              <button class="nv-btn nv-btn-ghost nv-btn-sm" id="btn-user-${encUser}" onclick="copyUsername(decodeURIComponent('${encUser}'))" title="Copy username">
+              <button class="nv-btn nv-btn-ghost nv-btn-sm" id="${btnUserId}" onclick="copyUsername(decodeURIComponent('${encUser}'))" title="Copy username">
                 Copy User
               </button>
             ` : ''}
-            <button class="nv-btn nv-btn-ghost nv-btn-sm" onclick="editPassword(decodeURIComponent('${encService}'))" title="Edit credential">
+            <button class="nv-btn nv-btn-ghost nv-btn-sm" onclick="editPassword(decodeURIComponent('${encService}'), decodeURIComponent('${encUser}'))" title="Edit credential">
               Edit
             </button>
-            <button class="nv-btn nv-btn-ghost nv-btn-sm" style="color: var(--nv-danger);" onclick="deletePassword(decodeURIComponent('${encService}'))" title="Delete credential">
+            <button class="nv-btn nv-btn-ghost nv-btn-sm" style="color: var(--nv-danger);" onclick="deletePassword(decodeURIComponent('${encService}'), decodeURIComponent('${encUser}'))" title="Delete credential">
               Delete
             </button>
           </div>
@@ -467,15 +555,23 @@
       `;
     }
 
-    function renderVaultList(entries, groupMode = 'none') {
+    function renderVaultList(entries, groupMode = 'site') {
       const el = $('vault-list');
+      const pagEl = $('vault-pagination');
       if (!entries.length) {
         el.innerHTML = '<div class="nv-empty">No credentials found matching filter.</div>';
+        if (pagEl) pagEl.style.display = 'none';
         return;
       }
 
       if (groupMode === 'none') {
-        el.innerHTML = entries.map(renderVaultItemHtml).join('');
+        const totalItems = entries.length;
+        const totalPages = Math.max(1, Math.ceil(totalItems / vaultPageSize));
+        if (vaultCurrentPage > totalPages) vaultCurrentPage = totalPages;
+        const pageItems = entries.slice((vaultCurrentPage - 1) * vaultPageSize, vaultCurrentPage * vaultPageSize);
+
+        el.innerHTML = pageItems.map(renderVaultItemHtml).join('');
+        renderPaginationBar(pagEl, vaultCurrentPage, totalItems, vaultPageSize, 'window.setVaultPage', 'window.setVaultPageSize', 'credentials');
         return;
       }
 
@@ -483,8 +579,10 @@
       entries.forEach(e => {
         let key = '';
         let label = '';
+        let primaryService = e.service || '';
         if (groupMode === 'site') {
-          key = (e.service || 'unknown').toLowerCase().trim();
+          const norm = (e.service || '').toLowerCase().replace(/^(https?:\/\/)?(www\.)?/, '').replace(/\/.*$/, '').trim();
+          key = norm || 'unknown';
           label = e.service || 'Unknown Site';
         } else if (groupMode === 'account') {
           key = (e.username || '').toLowerCase().trim() || '__empty__';
@@ -495,7 +593,7 @@
           label = key === '#' ? '# (Symbols & Numbers)' : `Letter ${key}`;
         }
         if (!groups.has(key)) {
-          groups.set(key, { label, items: [] });
+          groups.set(key, { label, primaryService, items: [] });
         }
         groups.get(key).items.push(e);
       });
@@ -506,19 +604,30 @@
         return a.localeCompare(b);
       });
 
-      el.innerHTML = sortedKeys.map(k => {
+      const totalGroups = sortedKeys.length;
+      const totalPages = Math.max(1, Math.ceil(totalGroups / vaultPageSize));
+      if (vaultCurrentPage > totalPages) vaultCurrentPage = totalPages;
+      const pageKeys = sortedKeys.slice((vaultCurrentPage - 1) * vaultPageSize, vaultCurrentPage * vaultPageSize);
+
+      el.innerHTML = pageKeys.map(k => {
         const grp = groups.get(k);
         const count = grp.items.length;
-        const countText = count === 1 ? '1 credential' : `${count} credentials`;
+        const countText = count === 1 ? '1 account' : `${count} accounts`;
+        const encService = encodeURIComponent(grp.primaryService || grp.label);
         return `
           <div class="nv-group-card">
             <div class="nv-group-header" onclick="toggleGroupAccordion(this)" title="Click to collapse / expand">
               <div class="nv-group-title">
                 <span class="nv-group-chevron">▼</span>
-                <span>📁</span>
-                <span>${escapeHtml(grp.label)}</span>
+                <span class="nv-avatar-monogram" style="width: 22px; height: 22px; font-size: 0.65rem; border-radius: 4px;">${escapeHtml((grp.label.charAt(0) || 'S').toUpperCase())}</span>
+                <span style="font-weight: 600; color: #fff;">${escapeHtml(grp.label)}</span>
               </div>
-              <span class="nv-badge" style="font-size: 0.68rem;">${countText}</span>
+              <div style="display: flex; align-items: center; gap: 0.5rem; margin-left: auto;">
+                <span class="nv-badge" style="font-size: 0.68rem;">${countText}</span>
+                <button class="nv-btn nv-btn-ghost nv-btn-sm" style="font-size: 0.68rem; padding: 0.2rem 0.45rem;" onclick="event.stopPropagation(); openCredentialModal(decodeURIComponent('${encService}'))" title="Add another account under ${escapeHtml(grp.label)}">
+                  + Add Account
+                </button>
+              </div>
             </div>
             <div class="nv-group-items">
               ${grp.items.map(renderVaultItemHtml).join('')}
@@ -526,6 +635,8 @@
           </div>
         `;
       }).join('');
+
+      renderPaginationBar(pagEl, vaultCurrentPage, totalGroups, vaultPageSize, 'window.setVaultPage', 'window.setVaultPageSize', groupMode === 'site' ? 'services' : 'sections');
     }
 
     async function copyUsername(user) {
@@ -542,13 +653,16 @@
       } catch (e) { setStatus('Error: ' + e.message); }
     }
 
-    async function copyPassword(service) {
+    async function copyPassword(service, username = '') {
       try {
-        const r = await window.nexVault.getPassword(service);
+        const r = await window.nexVault.getPassword(service, username);
         if (r.success) {
           await copySecret(r.password);
-          setStatus('Password copied for ' + service);
-          const b = document.getElementById(`btn-pass-${encodeURIComponent(service)}`);
+          const desc = username ? `${service} (${username})` : service;
+          setStatus('Password copied for ' + desc);
+          const encS = encodeURIComponent(service);
+          const encU = encodeURIComponent(username || '');
+          const b = document.getElementById(`btn-pass-${encS}-${encU}`) || document.getElementById(`btn-pass-${encS}`);
           if (b) {
             const old = b.textContent;
             b.textContent = '✓ Copied';
@@ -559,12 +673,13 @@
       } catch (e) { setStatus('Error: ' + e.message); }
     }
 
-    async function deletePassword(service) {
-      if (!confirm('Delete credential for ' + service + '?')) return;
+    async function deletePassword(service, username = '') {
+      const desc = username ? `${service} (${username})` : service;
+      if (!confirm('Delete credential for ' + desc + '?')) return;
       try {
-        const r = await window.nexVault.deletePassword(service);
+        const r = await window.nexVault.deletePassword(service, username);
         if (r.success) {
-          setStatus('Deleted ' + service);
+          setStatus('Deleted ' + desc);
           listPasswords();
         } else throw new Error(r.error);
       } catch (e) { setStatus('Error: ' + e.message); }
@@ -717,7 +832,8 @@
       } catch (e) { setStatus('Error: ' + e.message); }
     }
 
-    function filterOTPEntries() {
+    function filterOTPEntries(resetPage = true) {
+      if (resetPage) otpCurrentPage = 1;
       const q = ($('otp-search-input')?.value || '').toLowerCase().trim();
       const sortType = $('otp-sort-select')?.value || 'name-asc';
       let filtered = cachedOTPEntries.filter(e => {
@@ -741,6 +857,7 @@
 
     function renderOTPList(entries = null) {
       const el = $('otp-list');
+      const pagEl = $('otp-pagination');
       const list = entries !== null ? entries : (function() {
         const q = ($('otp-search-input')?.value || '').toLowerCase().trim();
         if (!q) return cachedOTPEntries;
@@ -749,10 +866,17 @@
 
       if (!list.length) {
         el.innerHTML = '<div class="nv-empty">No TOTP entries found.</div>';
+        if (pagEl) pagEl.style.display = 'none';
         return;
       }
+
+      const totalItems = list.length;
+      const totalPages = Math.max(1, Math.ceil(totalItems / otpPageSize));
+      if (otpCurrentPage > totalPages) otpCurrentPage = totalPages;
+      const pageOtps = list.slice((otpCurrentPage - 1) * otpPageSize, otpCurrentPage * otpPageSize);
+
       const remaining = 30 - (Math.floor(Date.now() / 1000) % 30);
-      el.innerHTML = list.map(e => {
+      el.innerHTML = pageOtps.map(e => {
         const cleanCode = (e.code || '').replace(/\s+/g, '');
         const displayCode = cleanCode.length === 6 ? `${cleanCode.slice(0, 3)} ${cleanCode.slice(3)}` : (e.code || '------');
         const safeService = escapeHtml(e.service);
@@ -781,6 +905,8 @@
           </div>
         `;
       }).join('');
+
+      renderPaginationBar(pagEl, otpCurrentPage, totalItems, otpPageSize, 'window.setOtpPage', 'window.setOtpPageSize', 'authenticators');
     }
 
     function updateOTPCountdowns() {

@@ -35,6 +35,68 @@ import {
 } from './mobileVault';
 import { startCameraQrScanner, scanQrFromImageSource, requestCameraPermission } from './qrScanner';
 
+function MobilePaginationBar({
+  currentPage,
+  totalItems,
+  pageSize,
+  itemLabel = 'items',
+  onPageChange,
+  onPageSizeChange
+}: {
+  currentPage: number;
+  totalItems: number;
+  pageSize: number;
+  itemLabel?: string;
+  onPageChange: (p: number) => void;
+  onPageSizeChange: (sz: number) => void;
+}) {
+  if (totalItems <= 0) return null;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const curPage = Math.min(Math.max(1, currentPage), totalPages);
+  const startIdx = (curPage - 1) * pageSize + 1;
+  const endIdx = Math.min(totalItems, curPage * pageSize);
+
+  return (
+    <div className="nv-pagination-bar" style={{ marginTop: '0.85rem' }}>
+      <div className="nv-pagination-info">
+        <span>{startIdx}–{endIdx} of {totalItems} {itemLabel}</span>
+        <select
+          className="nv-select nv-select-sm"
+          style={{ padding: '0.15rem 0.35rem', fontSize: '0.68rem', marginLeft: '0.35rem' }}
+          value={pageSize}
+          onChange={e => onPageSizeChange(parseInt(e.target.value, 10))}
+        >
+          <option value={5}>5/p</option>
+          <option value={10}>10/p</option>
+          <option value={25}>25/p</option>
+          <option value={50}>50/p</option>
+        </select>
+      </div>
+      <div className="nv-pagination-controls">
+        <button
+          className="nv-btn nv-btn-ghost nv-pagination-btn"
+          disabled={curPage <= 1}
+          style={curPage <= 1 ? { opacity: 0.35, cursor: 'not-allowed' } : {}}
+          onClick={() => onPageChange(curPage - 1)}
+        >
+          ‹ Prev
+        </button>
+        <span style={{ fontSize: '0.72rem', color: 'var(--nv-primary)', fontWeight: 600, padding: '0 0.3rem' }}>
+          {curPage} / {totalPages}
+        </span>
+        <button
+          className="nv-btn nv-btn-ghost nv-pagination-btn"
+          disabled={curPage >= totalPages}
+          style={curPage >= totalPages ? { opacity: 0.35, cursor: 'not-allowed' } : {}}
+          onClick={() => onPageChange(curPage + 1)}
+        >
+          Next ›
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function CircularCountdown({ seconds, period = 30, size = 26 }: { seconds: number; period?: number; size?: number }) {
   const radius = 10;
   const stroke = 2.4;
@@ -1516,8 +1578,20 @@ function App() {
   const [vaultFilter, setVaultFilter] = useState<'all' | 'has-user' | 'no-user'>('all');
   const [vaultCategory, setVaultCategory] = useState<'all' | 'logins' | '2fa'>('all');
   const [settingsSubTab, setSettingsSubTab] = useState<'preferences' | 'security'>('preferences');
-  const [vaultGroup, setVaultGroup] = useState<'none' | 'site' | 'account' | 'letter'>('none');
+  const [vaultGroup, setVaultGroup] = useState<'none' | 'site' | 'account' | 'letter'>('site');
+  const [vaultPage, setVaultPage] = useState(1);
+  const [vaultPageSize, setVaultPageSize] = useState(10);
+  const [otpPage, setOtpPage] = useState(1);
+  const [otpPageSize, setOtpPageSize] = useState(10);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setVaultPage(1);
+  }, [vaultSearch, vaultFilter, vaultCategory, vaultSort, vaultGroup]);
+
+  useEffect(() => {
+    setOtpPage(1);
+  }, [otpSearch]);
   const [quickFillView, setQuickFillView] = useState<QuickFillView>('vault');
   const [quickFillSearch, setQuickFillSearch] = useState('');
   const [quickFillStatus, setQuickFillStatus] = useState('Ready');
@@ -1525,6 +1599,7 @@ function App() {
   const [quickFillPasswordLength, setQuickFillPasswordLength] = useState(24);
   const [showAddVault, setShowAddVault] = useState(false);
   const [editingVaultService, setEditingVaultService] = useState<string | null>(null);
+  const [editingVaultUsername, setEditingVaultUsername] = useState<string | null>(null);
   const [service, setService] = useState('');
   const [vaultUsername, setVaultUsername] = useState('');
   const [credential, setCredential] = useState('');
@@ -2250,13 +2325,14 @@ function App() {
     try {
       const r = await (window as any).nexVault.addPassword(service, credential, vaultUsername);
       if (r.success) {
-        if (editingVaultService && editingVaultService !== service) {
-          await (window as any).nexVault.deletePassword(editingVaultService);
+        if (editingVaultService && (editingVaultService !== service || (editingVaultUsername && editingVaultUsername !== vaultUsername))) {
+          await (window as any).nexVault.deletePassword(editingVaultService, editingVaultUsername || '');
         }
         setService('');
         setVaultUsername('');
         setCredential('');
         setEditingVaultService(null);
+        setEditingVaultUsername(null);
         setShowAddVault(false);
         refreshVault(false);
         showToast(editingVaultService ? 'Credential updated.' : 'Password saved.');
@@ -2282,13 +2358,13 @@ function App() {
     }
   }
 
-  async function copyPassword(serviceName: string) {
+  async function copyPassword(serviceName: string, username = '') {
     try {
-      const res = await (window as any).nexVault.getPassword(serviceName);
+      const res = await (window as any).nexVault.getPassword(serviceName, username);
       if (res && res.success && res.password) {
         await copySecret(res.password);
-        markCopied(`pass-${serviceName}`);
-        showToast(`Copied password for ${serviceName}`);
+        markCopied(`pass-${serviceName}-${username}`);
+        showToast(`Copied password for ${serviceName}${username ? ` (${username})` : ''}`);
       } else {
         showToast('Failed to retrieve password');
       }
@@ -2307,25 +2383,27 @@ function App() {
     }
   }
 
-  async function deletePassword(serviceName: string) {
-    if (!confirm(`Delete credential for ${serviceName}?`)) return;
+  async function deletePassword(serviceName: string, username = '') {
+    const desc = username ? `${serviceName} (${username})` : serviceName;
+    if (!confirm(`Delete credential for ${desc}?`)) return;
     try {
-      await (window as any).nexVault.deletePassword(serviceName);
+      await (window as any).nexVault.deletePassword(serviceName, username);
       const r = await (window as any).nexVault.listPasswords();
       setVaultItems(r.entries || []);
-      showToast(`Deleted ${serviceName}`);
+      showToast(`Deleted ${desc}`);
     } catch (err: any) {
       showToast('Error: ' + err.message);
     }
   }
 
-  async function editPassword(serviceName: string) {
+  async function editPassword(serviceName: string, username = '') {
     try {
-      const result = await (window as any).nexVault.getPassword(serviceName);
+      const result = await (window as any).nexVault.getPassword(serviceName, username);
       if (!result?.success) throw new Error(result?.error || 'Credential not found');
       setEditingVaultService(serviceName);
+      setEditingVaultUsername(result.username || username || '');
       setService(serviceName);
-      setVaultUsername(result.username || '');
+      setVaultUsername(result.username || username || '');
       setCredential(result.password || '');
       setShowAddVault(true);
       setActiveTab('vault');
@@ -2531,12 +2609,15 @@ function App() {
 
   const groupedVaultItems = useMemo(() => {
     if (vaultGroup === 'none') return null;
-    const map = new Map<string, { label: string; items: typeof vaultItems }>();
+    const map = new Map<string, { label: string; siteDomain: string; items: typeof filteredVaultItems }>();
     for (const v of filteredVaultItems) {
       let key = '';
       let label = '';
+      let siteDomain = '';
       if (vaultGroup === 'site') {
-        key = (v.service || 'unknown').toLowerCase().trim();
+        const norm = (v.service || '').toLowerCase().replace(/^(https?:\/\/)?(www\.)?/, '').replace(/\/.*$/, '').trim();
+        key = norm || 'unknown';
+        siteDomain = norm || v.service;
         label = v.service || 'Unknown Site';
       } else if (vaultGroup === 'account') {
         key = (v.username || '').toLowerCase().trim() || '__empty__';
@@ -2547,7 +2628,7 @@ function App() {
         label = key === '#' ? '# (Other)' : `Letter ${key}`;
       }
       if (!map.has(key)) {
-        map.set(key, { label, items: [] });
+        map.set(key, { label, siteDomain, items: [] });
       }
       map.get(key)!.items.push(v);
     }
@@ -2556,7 +2637,7 @@ function App() {
       if (b === '__empty__') return -1;
       return a.localeCompare(b);
     });
-    return sortedKeys.map(k => ({ key: k, label: map.get(k)!.label, items: map.get(k)!.items }));
+    return sortedKeys.map(k => ({ key: k, label: map.get(k)!.label, siteDomain: map.get(k)!.siteDomain, items: map.get(k)!.items }));
   }, [filteredVaultItems, vaultGroup]);
 
   function renderVaultCard(v: { service: string; username?: string; createdAt: string; isOtp?: boolean; code?: string; otpCode?: string }) {
@@ -2564,12 +2645,13 @@ function App() {
     const currentOtpCode = v.isOtp ? v.code : v.otpCode;
     const cleanOtp = (currentOtpCode || '').replace(/\s+/g, '');
     const formattedOtp = cleanOtp.length === 6 ? `${cleanOtp.slice(0, 3)} ${cleanOtp.slice(3)}` : (cleanOtp || '------');
-    const isPassCopied = copiedKey === `pass-${v.service}`;
-    const isUserCopied = copiedKey === `user-${v.username}`;
+    const isPassCopied = copiedKey === `pass-${v.service}-${v.username || ''}`;
+    const isUserCopied = copiedKey === `user-${v.username || ''}`;
     const isOtpCopied = copiedKey === `otp-${v.service}`;
+    const cardKey = `${v.service}-${v.username || ''}-${v.isOtp ? 'otp' : 'pwd'}`;
 
     return (
-      <div className="nv-vault-item" key={v.service}>
+      <div className="nv-vault-item" key={cardKey}>
         <div className="nv-vault-header-row">
           <div className="nv-vault-left">
             <div
@@ -2600,9 +2682,8 @@ function App() {
                   style={{ cursor: 'pointer' }}
                   title="Click to copy username"
                 >
-                  <span>👤</span>
-                  <span>{v.username}</span>
-                  {isUserCopied && <span style={{ color: 'var(--nv-primary)', fontWeight: 600 }}>✓ Copied</span>}
+                  <span style={{ fontWeight: 600, color: '#fff' }}>👤 {v.username}</span>
+                  {isUserCopied && <span style={{ color: 'var(--nv-primary)', fontWeight: 600, marginLeft: '0.3rem' }}>✓ Copied</span>}
                 </span>
               )}
             </div>
@@ -2611,7 +2692,7 @@ function App() {
             <button
               className="nv-btn nv-btn-ghost nv-btn-sm"
               style={{ fontSize: '0.72rem', padding: '0.2rem 0.45rem' }}
-              onClick={() => v.isOtp ? editOTP(v.service) : editPassword(v.service)}
+              onClick={() => v.isOtp ? editOTP(v.service) : editPassword(v.service, v.username || '')}
               title="Edit"
             >
               Edit
@@ -2619,7 +2700,7 @@ function App() {
             <button
               className="nv-btn nv-btn-ghost nv-btn-sm"
               style={{ color: 'var(--nv-danger)', fontSize: '0.72rem', padding: '0.2rem 0.45rem' }}
-              onClick={() => v.isOtp ? deleteOTP(v.service) : deletePassword(v.service)}
+              onClick={() => v.isOtp ? deleteOTP(v.service) : deletePassword(v.service, v.username || '')}
               title="Delete"
             >
               Delete
@@ -2656,7 +2737,7 @@ function App() {
               <button
                 className="nv-btn nv-btn-sm"
                 style={isPassCopied ? { background: 'rgba(16, 185, 129, 0.25)', borderColor: 'var(--nv-primary)', color: 'var(--nv-primary)' } : {}}
-                onClick={() => copyPassword(v.service)}
+                onClick={() => copyPassword(v.service, v.username || '')}
                 title="Copy password"
               >
                 {isPassCopied ? 'Copied' : 'Copy Password'}
@@ -3162,34 +3243,76 @@ function App() {
                       No credentials found matching filter. Connect to Desktop via NexGrid to sync your logins!
                     </div>
                   ) : groupedVaultItems ? (
-                    groupedVaultItems.map(grp => {
-                      const isCollapsed = !!collapsedGroups[grp.key];
-                      return (
-                        <div className={`nv-group-card ${isCollapsed ? 'collapsed' : ''}`} key={grp.key}>
-                          <div
-                            className="nv-group-header"
-                            onClick={() => setCollapsedGroups(prev => ({ ...prev, [grp.key]: !prev[grp.key] }))}
-                            title="Tap to expand / collapse"
-                          >
-                            <div className="nv-group-title">
-                              <span className="nv-group-chevron" style={{ transform: isCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)' }}>▼</span>
-                              <span>📁</span>
-                              <span>{grp.label}</span>
+                    <>
+                      {groupedVaultItems
+                        .slice((vaultPage - 1) * vaultPageSize, vaultPage * vaultPageSize)
+                        .map(grp => {
+                          const isCollapsed = !!collapsedGroups[grp.key];
+                          return (
+                            <div className={`nv-group-card ${isCollapsed ? 'collapsed' : ''}`} key={grp.key}>
+                              <div
+                                className="nv-group-header"
+                                onClick={() => setCollapsedGroups(prev => ({ ...prev, [grp.key]: !prev[grp.key] }))}
+                                title="Tap to expand / collapse"
+                              >
+                                <div className="nv-group-title">
+                                  <span className="nv-group-chevron" style={{ transform: isCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)' }}>▼</span>
+                                  <span className="nv-avatar-monogram" style={{ width: '20px', height: '20px', fontSize: '0.62rem', borderRadius: '4px' }}>{(grp.label.charAt(0) || 'S').toUpperCase()}</span>
+                                  <span style={{ fontWeight: 600, color: '#fff' }}>{grp.label}</span>
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginLeft: 'auto' }}>
+                                  <span className="nv-badge" style={{ fontSize: '0.65rem' }}>
+                                    {grp.items.length} {grp.items.length === 1 ? 'account' : 'accounts'}
+                                  </span>
+                                  <button
+                                    className="nv-btn nv-btn-ghost nv-btn-sm"
+                                    style={{ fontSize: '0.65rem', padding: '0.15rem 0.35rem' }}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setService(grp.siteDomain || grp.label);
+                                      setVaultUsername('');
+                                      setCredential('');
+                                      setEditingVaultService(null);
+                                      setEditingVaultUsername(null);
+                                      setShowAddVault(true);
+                                    }}
+                                    title={`Add account under ${grp.label}`}
+                                  >
+                                    + Add
+                                  </button>
+                                </div>
+                              </div>
+                              {!isCollapsed && (
+                                <div className="nv-group-items">
+                                  {grp.items.map(v => renderVaultCard(v))}
+                                </div>
+                              )}
                             </div>
-                            <span className="nv-badge" style={{ fontSize: '0.65rem' }}>
-                              {grp.items.length} {grp.items.length === 1 ? 'item' : 'items'}
-                            </span>
-                          </div>
-                          {!isCollapsed && (
-                            <div className="nv-group-items">
-                              {grp.items.map(v => renderVaultCard(v))}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })
+                          );
+                        })}
+                      <MobilePaginationBar
+                        currentPage={vaultPage}
+                        totalItems={groupedVaultItems.length}
+                        pageSize={vaultPageSize}
+                        itemLabel="services"
+                        onPageChange={setVaultPage}
+                        onPageSizeChange={(sz) => { setVaultPageSize(sz); setVaultPage(1); }}
+                      />
+                    </>
                   ) : (
-                    filteredVaultItems.map(v => renderVaultCard(v))
+                    <>
+                      {filteredVaultItems
+                        .slice((vaultPage - 1) * vaultPageSize, vaultPage * vaultPageSize)
+                        .map(v => renderVaultCard(v))}
+                      <MobilePaginationBar
+                        currentPage={vaultPage}
+                        totalItems={filteredVaultItems.length}
+                        pageSize={vaultPageSize}
+                        itemLabel="credentials"
+                        onPageChange={setVaultPage}
+                        onPageSizeChange={(sz) => { setVaultPageSize(sz); setVaultPage(1); }}
+                      />
+                    </>
                   )}
                 </div>
               )}
@@ -3303,67 +3426,80 @@ function App() {
                     if (filteredOtpList.length === 0) {
                       return <div className="nv-empty">{otpItems.length === 0 ? 'No TOTP authenticators added yet.' : 'No authenticators match your search.'}</div>;
                     }
-                    return filteredOtpList.map(o => {
-                      const codeClean = (o.code || '').replace(/\s+/g, '');
-                      const displayCode = codeClean.length === 6
-                        ? `${codeClean.slice(0, 3)} ${codeClean.slice(3)}`
-                        : (o.code || '------');
-                      const isCopied = copiedKey === `otp-${o.service}`;
+                    const paginatedOtpList = filteredOtpList.slice((otpPage - 1) * otpPageSize, otpPage * otpPageSize);
+                    return (
+                      <>
+                        {paginatedOtpList.map(o => {
+                          const codeClean = (o.code || '').replace(/\s+/g, '');
+                          const displayCode = codeClean.length === 6
+                            ? `${codeClean.slice(0, 3)} ${codeClean.slice(3)}`
+                            : (o.code || '------');
+                          const isCopied = copiedKey === `otp-${o.service}`;
 
-                      return (
-                        <div
-                          className="nv-vault-item"
-                          key={o.service}
-                          style={{ cursor: 'pointer' }}
-                          onClick={() => copyOTP(codeClean || o.code, o.service)}
-                        >
-                          <div className="nv-vault-left">
-                            <div className="nv-avatar-monogram" style={{ background: 'linear-gradient(135deg, rgba(14, 165, 233, 0.25), rgba(16, 185, 129, 0.25))', borderColor: 'rgba(14, 165, 233, 0.35)' }}>
-                              {(o.service.charAt(0) || '2').toUpperCase()}
-                            </div>
-                            <div className="nv-vault-info">
-                              <span className="nv-vault-service">{o.service}</span>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                                <span style={{
-                                  fontSize: '1.35rem',
-                                  fontFamily: 'var(--nv-font-mono)',
-                                  fontWeight: 700,
-                                  color: 'var(--nv-primary)',
-                                  letterSpacing: '2.5px'
-                                }}>
-                                  {displayCode}
-                                </span>
-                                <CircularCountdown seconds={countdown} size={24} />
-                              </div>
-                            </div>
-                          </div>
-                          <div className="nv-vault-actions" onClick={e => e.stopPropagation()}>
-                            <button
-                              className="nv-btn nv-btn-sm"
-                              style={isCopied ? { background: 'rgba(16, 185, 129, 0.2)', borderColor: 'var(--nv-primary)', color: 'var(--nv-primary)' } : {}}
+                          return (
+                            <div
+                              className="nv-vault-item"
+                              key={o.service}
+                              style={{ cursor: 'pointer' }}
                               onClick={() => copyOTP(codeClean || o.code, o.service)}
                             >
-                              {isCopied ? '✓ Copied' : 'Copy'}
-                            </button>
-                            <button
-                              className="nv-btn nv-btn-ghost nv-btn-sm"
-                              onClick={() => editOTP(o.service)}
-                              title="Edit authenticator"
-                            >
-                              Edit
-                            </button>
-                            <button
-                              className="nv-btn nv-btn-ghost nv-btn-sm"
-                              style={{ color: 'var(--nv-danger)', padding: '0.35rem 0.55rem' }}
-                              onClick={() => deleteOTP(o.service)}
-                              title="Delete TOTP"
-                            >
-                              ✕
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    });
+                              <div className="nv-vault-left">
+                                <div className="nv-avatar-monogram" style={{ background: 'linear-gradient(135deg, rgba(14, 165, 233, 0.25), rgba(16, 185, 129, 0.25))', borderColor: 'rgba(14, 165, 233, 0.35)' }}>
+                                  {(o.service.charAt(0) || '2').toUpperCase()}
+                                </div>
+                                <div className="nv-vault-info">
+                                  <span className="nv-vault-service">{o.service}</span>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                                    <span style={{
+                                      fontSize: '1.35rem',
+                                      fontFamily: 'var(--nv-font-mono)',
+                                      fontWeight: 700,
+                                      color: 'var(--nv-primary)',
+                                      letterSpacing: '2.5px'
+                                    }}>
+                                      {displayCode}
+                                    </span>
+                                    <CircularCountdown seconds={countdown} size={24} />
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="nv-vault-actions" onClick={e => e.stopPropagation()}>
+                                <button
+                                  className="nv-btn nv-btn-sm"
+                                  style={isCopied ? { background: 'rgba(16, 185, 129, 0.2)', borderColor: 'var(--nv-primary)', color: 'var(--nv-primary)' } : {}}
+                                  onClick={() => copyOTP(codeClean || o.code, o.service)}
+                                >
+                                  {isCopied ? '✓ Copied' : 'Copy'}
+                                </button>
+                                <button
+                                  className="nv-btn nv-btn-ghost nv-btn-sm"
+                                  onClick={() => editOTP(o.service)}
+                                  title="Edit authenticator"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  className="nv-btn nv-btn-ghost nv-btn-sm"
+                                  style={{ color: 'var(--nv-danger)', padding: '0.35rem 0.55rem' }}
+                                  onClick={() => deleteOTP(o.service)}
+                                  title="Delete TOTP"
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                        <MobilePaginationBar
+                          currentPage={otpPage}
+                          totalItems={filteredOtpList.length}
+                          pageSize={otpPageSize}
+                          itemLabel="authenticators"
+                          onPageChange={setOtpPage}
+                          onPageSizeChange={(sz) => { setOtpPageSize(sz); setOtpPage(1); }}
+                        />
+                      </>
+                    );
                   })()}
                 </div>
               )}
