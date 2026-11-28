@@ -148,14 +148,25 @@ function MobileMeshVisualizer({
   ], []);
 
   useEffect(() => {
-    if (!trustedDevices.length) {
+    const deduped: typeof trustedDevices = [];
+    const seen = new Set<string>();
+    for (const d of trustedDevices) {
+      if (!d) continue;
+      const key = (d.deviceId || d.deviceName || '').trim();
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        deduped.push(d);
+      }
+    }
+
+    if (!deduped.length) {
       nodesRef.current = defaultNodes;
     } else {
       const angles = [0.3 * Math.PI, 0.8 * Math.PI, 1.3 * Math.PI, 1.8 * Math.PI];
       const newNodes = [
         { id: 0, name: "This Phone", type: "mobile", icon: "📱", x: 0.5, y: 0.5, isLocal: true, safeHours: 24, latency: 0, color: "#10b981", deviceId: "local" }
       ];
-      trustedDevices.forEach((d, idx) => {
+      deduped.forEach((d, idx) => {
         const a = angles[idx % angles.length];
         const dist = 0.36;
         const x = 0.5 + Math.cos(a) * dist;

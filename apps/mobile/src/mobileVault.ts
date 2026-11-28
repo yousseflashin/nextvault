@@ -1229,6 +1229,44 @@ function broadcastVaultToPeer(peerId: string, arg2: any, arg3?: any, arg4?: any)
   sendPeerMessage(peerId, payloadData, state, socket);
 }
 
+function getOrCreateMobileDeviceKeys(): { devicePublicKey: string; deviceSecretKey: string; x25519PublicKey: string; x25519SecretKey: string } {
+  try {
+    const savedId = localStorage.getItem('nexvault_device_id');
+    const savedEdSec = localStorage.getItem('nexvault_device_ed_sec');
+    const savedXPub = localStorage.getItem('nexvault_device_x_pub');
+    const savedXSec = localStorage.getItem('nexvault_device_x_sec');
+    if (savedId && savedEdSec && savedXPub && savedXSec) {
+      return {
+        devicePublicKey: savedId,
+        deviceSecretKey: savedEdSec,
+        x25519PublicKey: savedXPub,
+        x25519SecretKey: savedXSec
+      };
+    }
+  } catch {}
+
+  const deviceEdKeys = nacl.sign.keyPair();
+  const deviceXKeys = nacl.box.keyPair();
+  const devicePublicKey = 'mobile-' + naclUtil.encodeBase64(deviceEdKeys.publicKey).slice(0, 16).replace(/[/+=]/g, '');
+  const deviceSecretKey = naclUtil.encodeBase64(deviceEdKeys.secretKey);
+  const x25519PublicKey = naclUtil.encodeBase64(deviceXKeys.publicKey);
+  const x25519SecretKey = naclUtil.encodeBase64(deviceXKeys.secretKey);
+
+  try {
+    localStorage.setItem('nexvault_device_id', devicePublicKey);
+    localStorage.setItem('nexvault_device_ed_sec', deviceSecretKey);
+    localStorage.setItem('nexvault_device_x_pub', x25519PublicKey);
+    localStorage.setItem('nexvault_device_x_sec', x25519SecretKey);
+  } catch {}
+
+  return {
+    devicePublicKey,
+    deviceSecretKey,
+    x25519PublicKey,
+    x25519SecretKey
+  };
+}
+
 export function initMobileVault() {
   if (typeof window === 'undefined') return;
   if ((window as any).nexVault && (window as any).nexVault.__isMobileReady) return;
@@ -1271,9 +1309,7 @@ export function initMobileVault() {
       const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
 
       // 3. Local unique device keypairs (ed25519 and X25519)
-      const deviceEdKeys = nacl.sign.keyPair();
-      const deviceXKeys = nacl.box.keyPair();
-      const devicePublicKey = 'mobile-' + naclUtil.encodeBase64(deviceEdKeys.publicKey).slice(0, 16).replace(/[/+=]/g, '');
+      const { devicePublicKey, deviceSecretKey, x25519PublicKey, x25519SecretKey } = getOrCreateMobileDeviceKeys();
 
       const state: MobileVaultState = {
         username,
@@ -1283,9 +1319,9 @@ export function initMobileVault() {
         signature,
         expiresAt,
         devicePublicKey,
-        deviceSecretKey: naclUtil.encodeBase64(deviceEdKeys.secretKey),
-        x25519PublicKey: naclUtil.encodeBase64(deviceXKeys.publicKey),
-        x25519SecretKey: naclUtil.encodeBase64(deviceXKeys.secretKey),
+        deviceSecretKey,
+        x25519PublicKey,
+        x25519SecretKey,
         relayUrl: getDefaultRelayUrl(),
         trustedPeers: [],
         passwords: [],
@@ -1354,9 +1390,7 @@ export function initMobileVault() {
         legacy.derivedKeyHash = '';
         await startSession(password, legacy);
       } else {
-        const deviceEdKeys = nacl.sign.keyPair();
-        const deviceXKeys = nacl.box.keyPair();
-        const devicePublicKey = 'mobile-' + naclUtil.encodeBase64(deviceEdKeys.publicKey).slice(0, 16).replace(/[/+=]/g, '');
+        const { devicePublicKey, deviceSecretKey, x25519PublicKey, x25519SecretKey } = getOrCreateMobileDeviceKeys();
 
         await startSession(password, {
           username: `mobile-${tokenId.slice(-6)}`,
@@ -1366,9 +1400,9 @@ export function initMobileVault() {
           signature,
           expiresAt: expiresAt || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
           devicePublicKey,
-          deviceSecretKey: naclUtil.encodeBase64(deviceEdKeys.secretKey),
-          x25519PublicKey: naclUtil.encodeBase64(deviceXKeys.publicKey),
-          x25519SecretKey: naclUtil.encodeBase64(deviceXKeys.secretKey),
+          deviceSecretKey,
+          x25519PublicKey,
+          x25519SecretKey,
           relayUrl: getDefaultRelayUrl(),
           trustedPeers: [],
           passwords: [],

@@ -15,6 +15,48 @@
     }
 
     function gridLog(msg) { log(msg, $('grid-log')); }
+
+    const loggedMeshPeers = new Set();
+    let lastLoggedRelayUrl = null;
+
+    function deduplicatePeersList(list) {
+      if (!Array.isArray(list)) return [];
+      const result = [];
+      const seen = new Set();
+      for (const d of list) {
+        if (!d) continue;
+        const id = (d.deviceId || d.peerId || '').trim();
+        const name = (d.deviceName || d.name || '').trim();
+        const normName = name.toLowerCase();
+        const isMobile = /android|phone|pixel|galaxy|ios|mobile/i.test(normName) || (id && id.startsWith('mobile-'));
+
+        // Mobile companion app has a single unified slot in the mesh
+        const key = isMobile ? 'mobile-mesh-companion' : (id || normName);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (id) seen.add(id);
+        if (normName) seen.add(normName);
+        result.push(d);
+      }
+      return result;
+    }
+
+    function shouldLogMeshConnection(peer) {
+      if (!peer) return false;
+      const id = (peer.deviceId || peer.peerId || '').trim();
+      const name = (peer.deviceName || peer.name || 'Mobile Node').trim();
+      const normName = name.toLowerCase();
+      const isMobile = /android|phone|pixel|galaxy|ios|mobile/i.test(normName) || (id && id.startsWith('mobile-'));
+
+      const key = isMobile ? 'mobile-mesh-companion' : (id || normName);
+      if (loggedMeshPeers.has(key)) {
+        return false;
+      }
+      loggedMeshPeers.add(key);
+      if (id) loggedMeshPeers.add(id);
+      if (normName) loggedMeshPeers.add(normName);
+      return true;
+    }
     function setStatus(txt) {
       if ($('status-text')) $('status-text').textContent = txt;
       if ($('auth-status')) $('auth-status').textContent = txt;
@@ -913,7 +955,7 @@
       if (!container || !window.nexVault?.getTrustedDevices) return;
       try {
         const res = await window.nexVault.getTrustedDevices();
-        const devices = res.devices || [];
+        const devices = deduplicatePeersList(res.devices || []);
         
         // Update target peer select in Security Center
         const selectEl = $('grant-target-peer-select');
@@ -1062,24 +1104,25 @@
 
       updateNodes(trustedDevices) {
         const local = this.nodes[0] || { id: 0, name: "This Node (Linux)", type: "desktop", icon: "DESK", x: 0.5, y: 0.5, isLocal: true, safeHours: 24, latency: 0, status: "Local Enclave", color: "#10b981", deviceId: "local" };
-        if (!trustedDevices || !trustedDevices.length) {
+        const deduped = deduplicatePeersList(trustedDevices || []);
+        if (!deduped.length) {
           this.nodes = [local, ...this.defaultDemoNodes];
           if ($('mesh-topo-status')) $('mesh-topo-status').textContent = 'Serverless Demo Mesh';
           return;
         }
 
-        if ($('mesh-topo-status')) $('mesh-topo-status').textContent = `${trustedDevices.length} P2P Peers Linked`;
+        if ($('mesh-topo-status')) $('mesh-topo-status').textContent = `${deduped.length} P2P Peer${deduped.length > 1 ? 's' : ''} Linked`;
         const angles = [0.35 * Math.PI, 0.85 * Math.PI, 1.35 * Math.PI, 1.85 * Math.PI, 0.1 * Math.PI];
         const newNodes = [local];
-        trustedDevices.forEach((d, idx) => {
+        deduped.forEach((d, idx) => {
           const angle = angles[idx % angles.length];
           const dist = 0.35;
           const x = 0.5 + Math.cos(angle) * dist;
           const y = 0.5 + Math.sin(angle) * (dist * 0.85);
-          const isPhone = /android|phone|pixel|galaxy|ios|mobile/i.test(d.deviceName || '');
+          const isPhone = /android|phone|pixel|galaxy|ios|mobile/i.test(d.deviceName || d.name || '');
           newNodes.push({
             id: idx + 1,
-            name: d.deviceName || 'NexVault Peer',
+            name: d.deviceName || d.name || 'NexVault Peer',
             type: isPhone ? 'mobile' : 'laptop',
             icon: isPhone ? 'MOB' : 'LAP',
             x: Math.max(0.15, Math.min(0.85, x)),
@@ -1089,7 +1132,7 @@
             latency: 12 + (idx * 4),
             status: 'P2P WebRTC Direct',
             color: '#10b981',
-            deviceId: d.deviceId
+            deviceId: d.deviceId || `peer-${idx}`
           });
         });
         this.nodes = newNodes;
@@ -1454,6 +1497,8 @@
       if (!confirm('Revoke trust for this device?')) return;
       try {
         await window.nexVault.removeTrustedDevice(deviceId);
+        if (deviceId) loggedMeshPeers.delete(deviceId);
+        loggedMeshPeers.delete('mobile-mesh-companion');
         loadTrustedDevicesUI();
         gridLog('Revoked device ' + deviceId);
       } catch (err) { gridLog('Error: ' + err.message); }
@@ -1914,19 +1959,23 @@
       }
       if (window.nexVault.onPeerJoined) {
         window.nexVault.onPeerJoined((peer) => {
-          gridLog(`Peer joined: ${peer.deviceName || 'Peer'} (${peer.deviceId})`);
           loadTrustedDevicesUI();
-          if (typeof desktopMeshVisualizer !== 'undefined') {
-            desktopMeshVisualizer.showToast(`Peer linked: ${peer.deviceName || 'Peer'}`);
+          if (shouldLogMeshConnection(peer)) {
+            gridLog(`Peer joined: ${peer.deviceName || 'Peer'} (${peer.deviceId})`);
+            if (typeof desktopMeshVisualizer !== 'undefined') {
+              desktopMeshVisualizer.showToast(`Peer linked: ${peer.deviceName || 'Peer'}`);
+            }
           }
         });
       }
       if (window.nexVault.onPeerPaired) {
         window.nexVault.onPeerPaired(({ peerId, deviceName }) => {
-          gridLog(`Device paired: "${deviceName}" (${peerId})`);
           loadTrustedDevicesUI();
-          if (typeof desktopMeshVisualizer !== 'undefined') {
-            desktopMeshVisualizer.showToast(`Peer linked to mesh: "${deviceName}"`);
+          if (shouldLogMeshConnection({ deviceId: peerId, deviceName })) {
+            gridLog(`Device paired: "${deviceName}" (${peerId})`);
+            if (typeof desktopMeshVisualizer !== 'undefined') {
+              desktopMeshVisualizer.showToast(`Peer linked to mesh: "${deviceName}"`);
+            }
           }
         });
       }
@@ -1954,9 +2003,15 @@
           if (status === 'connected') {
             $('grid-badge').innerHTML = '<span class="dot"></span>connected';
             $('grid-status-pill').textContent = 'Connected';
-            gridLog('NexGrid connected to ' + relayUrl);
+            if (lastLoggedRelayUrl !== relayUrl) {
+              gridLog('NexGrid connected to ' + relayUrl);
+              lastLoggedRelayUrl = relayUrl;
+            }
             if (peers && peers.length) {
-              gridLog('Active peers in mesh: ' + peers.map(p => p.deviceName || p.deviceId).join(', '));
+              const newPeers = peers.filter(p => shouldLogMeshConnection(p));
+              if (newPeers.length > 0) {
+                gridLog('Active peers in mesh: ' + newPeers.map(p => p.deviceName || p.deviceId).join(', '));
+              }
             }
           }
         });

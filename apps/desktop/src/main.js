@@ -82,9 +82,62 @@ const ALLOWED_UPDATE_HOST_SUFFIXES = ['github.com', 'githubusercontent.com'];
 let lastVerifiedUpdate = null;
 
 // Persistent trusted devices management
+function isSameDevice(a, b) {
+  if (!a || !b) return false;
+  if (a.deviceId && b.deviceId && a.deviceId === b.deviceId) return true;
+  if (a.publicKey && b.publicKey && a.publicKey === b.publicKey) return true;
+
+  const nameA = (a.deviceName || '').trim().toLowerCase();
+  const nameB = (b.deviceName || '').trim().toLowerCase();
+  if (nameA && nameB && nameA === nameB && nameA !== 'mesh peer' && nameA !== 'nexvault device') return true;
+
+  const isMobileA = /android|phone|pixel|galaxy|ios|mobile/i.test(nameA) || (a.deviceId && a.deviceId.startsWith('mobile-'));
+  const isMobileB = /android|phone|pixel|galaxy|ios|mobile/i.test(nameB) || (b.deviceId && b.deviceId.startsWith('mobile-'));
+  if (isMobileA && isMobileB) {
+    return true;
+  }
+  return false;
+}
+
+function deduplicateDeviceList(list) {
+  if (!Array.isArray(list)) return [];
+  const result = [];
+  for (const item of list) {
+    if (!item || (!item.deviceId && !item.publicKey && !item.deviceName)) continue;
+    const existingIdx = result.findIndex(d => isSameDevice(d, item));
+    if (existingIdx >= 0) {
+      const existing = result[existingIdx];
+      const preferredName = (item.deviceName && item.deviceName !== 'Mesh Peer' && item.deviceName !== 'NexVault Device')
+        ? item.deviceName
+        : (existing.deviceName || 'NextVault Device');
+      result[existingIdx] = {
+        deviceId: item.deviceId || existing.deviceId,
+        publicKey: item.publicKey || existing.publicKey || null,
+        deviceName: preferredName,
+        pairedAt: existing.pairedAt || item.pairedAt || new Date().toISOString(),
+        lastSeenAt: item.lastSeenAt || existing.lastSeenAt || new Date().toISOString()
+      };
+    } else {
+      result.push({
+        deviceId: item.deviceId,
+        publicKey: item.publicKey || null,
+        deviceName: item.deviceName || 'NexVault Device',
+        pairedAt: item.pairedAt || new Date().toISOString(),
+        lastSeenAt: item.lastSeenAt || new Date().toISOString()
+      });
+    }
+  }
+  return result;
+}
+
 function getTrustedDevices() {
   try {
-    return nexVaultSecurity.store.get('security.trustedDevices', []) || [];
+    const raw = nexVaultSecurity.store.get('security.trustedDevices', []) || [];
+    const deduped = deduplicateDeviceList(raw);
+    if (deduped.length !== raw.length) {
+      nexVaultSecurity.store.set('security.trustedDevices', deduped);
+    }
+    return deduped;
   } catch {
     return [];
   }
@@ -97,23 +150,31 @@ function isDeviceTrusted(deviceId, publicKey) {
 
 function saveTrustedDevice({ deviceId, publicKey, deviceName }) {
   try {
-    const list = getTrustedDevices();
-    const idx = list.findIndex(d => (deviceId && d.deviceId === deviceId) || (publicKey && d.publicKey === publicKey));
+    let list = getTrustedDevices();
+    const incoming = { deviceId, publicKey, deviceName };
+    const idx = list.findIndex(d => isSameDevice(d, incoming));
+    const existing = idx >= 0 ? list[idx] : null;
+    const preferredName = (deviceName && deviceName !== 'Mesh Peer' && deviceName !== 'NexVault Device')
+      ? deviceName
+      : (existing?.deviceName || 'NexVault Device');
+
     const entry = {
-      deviceId,
-      publicKey: publicKey || (idx >= 0 ? list[idx].publicKey : null),
-      deviceName: deviceName || (idx >= 0 ? list[idx].deviceName : 'NexVault Device'),
-      pairedAt: idx >= 0 ? list[idx].pairedAt : new Date().toISOString(),
+      deviceId: deviceId || existing?.deviceId,
+      publicKey: publicKey || existing?.publicKey || null,
+      deviceName: preferredName,
+      pairedAt: existing ? existing.pairedAt : new Date().toISOString(),
       lastSeenAt: new Date().toISOString()
     };
+
     if (idx >= 0) {
       list[idx] = entry;
     } else {
       list.push(entry);
     }
+    list = deduplicateDeviceList(list);
     nexVaultSecurity.store.set('security.trustedDevices', list);
-    trustedPeers.add(deviceId);
-    if (publicKey) trustedPeers.add(publicKey);
+    if (entry.deviceId) trustedPeers.add(entry.deviceId);
+    if (entry.publicKey) trustedPeers.add(entry.publicKey);
     return entry;
   } catch (err) {
     console.error('[Desktop] Failed to save trusted device:', err);
@@ -398,6 +459,8 @@ nexGrid.on('peer-connected', (peerId) => {
   }
 });
 
+const notifiedMeshPeers = new Set();
+
 nexGrid.on('peer-list', (peers) => {
   if (!Array.isArray(peers)) return;
   for (const peer of peers) {
@@ -408,6 +471,7 @@ nexGrid.on('peer-list', (peers) => {
         trustedPeers.add(peer.publicKey);
       }
       trustedPeers.add(peer.deviceId);
+      const wasKnown = isDeviceTrusted(peer.deviceId, peer.publicKey);
       saveTrustedDevice({
         deviceId: peer.deviceId,
         publicKey: peer.publicKey,
@@ -420,8 +484,11 @@ nexGrid.on('peer-list', (peers) => {
         publicKey: nexGrid.localKeyPairs.get(nexGrid.deviceId)?.publicKey
       });
       syncVaultToPeer(peer.deviceId);
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('peer-paired', { peerId: peer.deviceId, deviceName: peer.deviceName || 'Mesh Peer' });
+      if (!wasKnown && !notifiedMeshPeers.has(peer.deviceId)) {
+        notifiedMeshPeers.add(peer.deviceId);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('peer-paired', { peerId: peer.deviceId, deviceName: peer.deviceName || 'Mesh Peer' });
+        }
       }
     }
   }
@@ -435,6 +502,7 @@ nexGrid.on('peer-joined', (peer) => {
       trustedPeers.add(peer.publicKey);
     }
     trustedPeers.add(peer.deviceId);
+    const wasKnown = isDeviceTrusted(peer.deviceId, peer.publicKey);
     saveTrustedDevice({
       deviceId: peer.deviceId,
       publicKey: peer.publicKey,
@@ -447,8 +515,11 @@ nexGrid.on('peer-joined', (peer) => {
       publicKey: nexGrid.localKeyPairs.get(nexGrid.deviceId)?.publicKey
     });
     syncVaultToPeer(peer.deviceId);
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('peer-paired', { peerId: peer.deviceId, deviceName: peer.deviceName || 'Mesh Peer' });
+    if (!wasKnown && !notifiedMeshPeers.has(peer.deviceId)) {
+      notifiedMeshPeers.add(peer.deviceId);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('peer-paired', { peerId: peer.deviceId, deviceName: peer.deviceName || 'Mesh Peer' });
+      }
     }
   }
   if (mainWindow && !mainWindow.isDestroyed()) {
