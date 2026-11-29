@@ -179,6 +179,7 @@
 
     .app-page.active {
       display: block;
+      animation: nvFadeUp 0.2s var(--nv-ease-spring);
     }
 
     /* Auth screen modal / container */
@@ -349,6 +350,13 @@
       border-radius: var(--nv-radius-sm);
       padding: 0.5rem 0.85rem;
       margin-bottom: 1.25rem;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+    }
+
+    .search-box:focus-within {
+      border-color: var(--nv-primary);
+      box-shadow: 0 0 0 3px var(--nv-primary-container);
+      background: #090e18;
     }
 
     .search-box input {
@@ -569,9 +577,18 @@
           <span id="sidebar-user">user</span>
           <span class="nv-badge success" id="grid-status-pill">Local</span>
         </div>
-        <button class="nv-btn nv-btn-ghost nv-btn-sm" onclick="lockVault()" style="width: 100%;">
-          Lock Vault
-        </button>
+        <div style="display: flex; align-items: center; justify-content: space-between; font-size: 0.7rem; color: var(--nv-muted); padding: 0.35rem 0.5rem; background: rgba(16, 185, 129, 0.06); border: 1px solid rgba(16, 185, 129, 0.2); border-radius: var(--nv-radius-sm); cursor: pointer;" onclick="navigateTo('settings')" title="Background Sync Daemon status">
+          <span>⚡ Mesh Daemon</span>
+          <span id="daemon-sidebar-badge" style="color: var(--nv-primary); font-weight: 700; font-family: var(--nv-font-mono);">ACTIVE</span>
+        </div>
+        <div style="display: flex; gap: 0.4rem;">
+          <button class="nv-btn nv-btn-ghost nv-btn-sm" onclick="minimizeToDesktopDaemon()" style="flex: 1; font-size: 0.72rem; padding: 0.35rem 0.5rem;" title="Hide window to system tray while keeping sync alive">
+            Tray
+          </button>
+          <button class="nv-btn nv-btn-ghost nv-btn-sm" onclick="lockVault()" style="flex: 1; font-size: 0.72rem; padding: 0.35rem 0.5rem;">
+            Lock
+          </button>
+        </div>
       </div>
     </aside>
 
@@ -609,11 +626,36 @@
 
         <!-- ==================== PAGE 1: VAULT ==================== -->
         <div class="app-page active" id="page-vault">
+
+          <!-- Quick Overview KPI Strip -->
+          <div class="nv-stats-grid" id="desktop-stats-grid">
+            <button type="button" class="nv-stat-card" onclick="$('vault-search-input')?.focus()">
+              <span class="nv-stat-label">Vault Logins</span>
+              <span class="nv-stat-value" id="stat-logins-count">0</span>
+              <span class="nv-stat-sub">AES-256 local enclave</span>
+            </button>
+            <button type="button" class="nv-stat-card" onclick="navigateTo('otp')">
+              <span class="nv-stat-label">2FA Tokens</span>
+              <span class="nv-stat-value" id="stat-otp-count">0</span>
+              <span class="nv-stat-sub">RFC 6238 live TOTP</span>
+            </button>
+            <button type="button" class="nv-stat-card" onclick="navigateTo('grid')">
+              <span class="nv-stat-label">Mesh Peers</span>
+              <span class="nv-stat-value" id="stat-peers-count">0 / 0</span>
+              <span class="nv-stat-sub" id="stat-peers-sub">Relay standby</span>
+            </button>
+            <button type="button" class="nv-stat-card" onclick="navigateTo('settings')">
+              <span class="nv-stat-label">Sync Daemon</span>
+              <span class="nv-stat-value" id="stat-daemon-state" style="color: var(--nv-primary);">ON</span>
+              <span class="nv-stat-sub" id="stat-daemon-sub">Background tray ready</span>
+            </button>
+          </div>
           
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; gap: 0.5rem;">
-            <div class="search-box" style="flex: 1; max-width: 400px; margin-bottom: 0;">
+            <div class="search-box" style="flex: 1; max-width: 420px; margin-bottom: 0;">
               <span>🔍</span>
               <input type="text" id="vault-search-input" placeholder="Search passwords..." oninput="filterVaultEntries()">
+              <span class="nv-kbd">Ctrl+K</span>
             </div>
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
               <button class="nv-btn nv-btn-danger" onclick="deleteAllPasswords()" title="Delete all saved passwords from vault and mesh">
@@ -1093,6 +1135,47 @@
 
         <!-- ==================== PAGE 5: SETTINGS ==================== -->
         <div class="app-page" id="page-settings">
+
+          <!-- Background Mesh Sync Daemon Card -->
+          <div class="nv-card" id="desktop-daemon-card" style="margin-bottom: 1.25rem; border-color: rgba(16, 185, 129, 0.35);">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.65rem;">
+              <div>
+                <div style="font-weight: 700; color: #fff; font-size: 0.96rem; display: flex; align-items: center; gap: 0.45rem;">
+                  <span>⚡</span>
+                  <span>Background Mesh Sync Daemon</span>
+                </div>
+                <div style="font-size: 0.78rem; color: var(--nv-muted); margin-top: 2px;">
+                  When you close the window normally, NextVault hides to the system tray and keeps encrypted multi-leader sync alive. OS shutdown or explicit Quit always stops it cleanly.
+                </div>
+              </div>
+              <label class="nv-switch" title="Toggle Background Mesh Sync Daemon">
+                <input type="checkbox" id="setting-daemon-toggle" checked onchange="toggleDesktopDaemon(this.checked)">
+                <span class="nv-switch-slider"></span>
+              </label>
+            </div>
+
+            <div class="nv-daemon-notif-preview" style="margin-bottom: 0.85rem;">
+              <div class="nv-daemon-notif-top">
+                <span style="font-weight: 700; color: #f8fafc; font-size: 0.82rem;">NextVault Desktop Tray Daemon</span>
+                <span class="nv-badge success" id="daemon-settings-badge" style="font-size: 0.62rem; padding: 2px 8px;">ACTIVE</span>
+              </div>
+              <div class="nv-daemon-notif-slogan" id="daemon-settings-slogan">
+                “Zero-Knowledge. Always in Sync. Nowhere in the Cloud.”
+              </div>
+              <div class="nv-daemon-notif-meta" id="daemon-settings-meta">
+                ● Tray daemon armed · Multi-leader E2E sync ready
+              </div>
+            </div>
+
+            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+              <button class="nv-btn nv-btn-sm" type="button" onclick="minimizeToDesktopDaemon()">
+                Minimize to Tray Daemon
+              </button>
+              <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="syncAndRefreshVault()">
+                Sync Mesh Now
+              </button>
+            </div>
+          </div>
           
           <!-- Identity & Token Card -->
           <div class="nv-card" style="margin-bottom: 1.25rem;">

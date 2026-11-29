@@ -23,11 +23,13 @@
   --nv-border: rgba(238, 240, 245, 0.08);
   --nv-border-subtle: rgba(238, 240, 245, 0.04);
   --nv-border-strong: rgba(238, 240, 245, 0.14);
+  --nv-border-accent: rgba(16, 185, 129, 0.35);
   --nv-border-active: #10b981;
 
   /* Single Restrained Accent (Emerald) */
   --nv-primary: #10b981;
   --nv-primary-hover: #059669;
+  --nv-primary-dim: #059669;
   --nv-primary-light: rgba(16, 185, 129, 0.10);
   --nv-primary-container: rgba(16, 185, 129, 0.12);
   --nv-on-primary: #ffffff;
@@ -61,6 +63,7 @@
   --nv-radius-xs: 4px;
   --nv-radius-sm: 8px;
   --nv-radius: 10px;
+  --nv-radius-md: 12px;
   --nv-radius-lg: 14px;
   --nv-radius-xl: 18px;
   --nv-radius-xxl: 22px;
@@ -747,4 +750,206 @@ html, body {
   color: #0b0d14;
   font-weight: 600;
   border-color: var(--nv-primary);
+}
+
+/* ---------- Refined Scrollbars & Focus Rings ---------- */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.18);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(16, 185, 129, 0.45);
+}
+
+:focus-visible {
+  outline: 2px solid rgba(16, 185, 129, 0.7);
+  outline-offset: 2px;
+}
+
+/* ---------- Smooth Page & Card Transitions ---------- */
+@keyframes nvFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.nv-fade-up {
+  animation: nvFadeUp 0.22s var(--nv-ease-spring);
+}
+
+/* ---------- Tactile Toggle Switch (.nv-switch) ---------- */
+.nv-switch {
+  position: relative;
+  display: inline-block;
+  width: 44px;
+  height: 24px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.nv-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+  position: absolute;
+}
+
+.nv-switch-slider {
+  position: absolute;
+  inset: 0;
+  background: rgba(148, 163, 184, 0.2);
+  border: 1px solid var(--nv-border-strong);
+  border-radius: 999px;
+  transition: background-color 0.2s var(--nv-ease-spring), border-color 0.2s var(--nv-ease-spring);
+}
+
+.nv-switch-slider::before {
+  content: "";
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  left: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: #cbd5e1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  transition: transform 0.22s var(--nv-ease-spring), background-color 0.2s ease;
+}
+
+.nv-switch input:checked + .nv-switch-slider {
+  background: rgba(16, 185, 129, 0.28);
+  border-color: rgba(16, 185, 129, 0.75);
+}
+
+.nv-switch input:checked + .nv-switch-slider::before {
+  transform: translate(20px, -50%);
+  background: #10b981;
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.55);
+}
+
+.nv-switch input:focus-visible + .nv-switch-slider {
+  box-shadow: 0 0 0 3px var(--nv-primary-container);
+}
+
+/* ---------- Background Daemon Notification Preview Card ---------- */
+.nv-daemon-notif-preview {
+  background: linear-gradient(135deg, #0b1220 0%, #111c2e 100%);
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  border-radius: 12px;
+  padding: 0.8rem 0.95rem;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.nv-daemon-notif-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.nv-daemon-notif-slogan {
+  font-size: 0.74rem;
+  font-style: italic;
+  font-weight: 500;
+  color: #34d399;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+}
+
+.nv-daemon-notif-meta {
+  font-family: var(--nv-font-mono);
+  font-size: 0.68rem;
+  color: #94a3b8;
+  line-height: 1.4;
+}
+
+/* ---------- Quick Overview KPI Stat Cards ---------- */
+.nv-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1.15rem;
+}
+
+@media (max-width: 780px) {
+  .nv-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.nv-stat-card {
+  background: linear-gradient(180deg, rgba(22, 26, 36, 0.95) 0%, rgba(17, 20, 28, 0.98) 100%);
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-md);
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  cursor: pointer;
+  text-align: left;
+  box-shadow: var(--nv-card-shadow);
+  transition: transform 0.16s var(--nv-ease-spring), border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.nv-stat-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(16, 185, 129, 0.42);
+  background: var(--nv-surface-hover);
+}
+
+.nv-stat-label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--nv-muted);
+}
+
+.nv-stat-value {
+  font-size: 1.3rem;
+  font-weight: 700;
+  color: #ffffff;
+  font-family: var(--nv-font-mono);
+  line-height: 1.15;
+}
+
+.nv-stat-sub {
+  font-size: 0.68rem;
+  color: var(--nv-text-secondary);
+}
+
+/* ---------- Keyboard Shortcut Hint Chip ---------- */
+.nv-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px;
+  font-family: var(--nv-font-mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--nv-muted);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--nv-border-strong);
+  border-radius: 5px;
+  line-height: 1.2;
+  white-space: nowrap;
 }

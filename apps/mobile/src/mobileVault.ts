@@ -42,6 +42,147 @@ const AutofillBridge = registerPlugin<{
   setSecureWindow(options: { enable: boolean }): Promise<void>;
 }>('AutofillBridge');
 
+export const DAEMON_SLOGAN = 'Zero-Knowledge. Always in Sync. Nowhere in the Cloud.';
+
+const MeshDaemon = registerPlugin<{
+  startDaemon(options: { peerCount: number; relayConnected: boolean; statusText?: string }): Promise<{ running: boolean; notificationPermission?: boolean }>;
+  updateStatus(options: { peerCount: number; relayConnected: boolean; statusText?: string }): Promise<{ running: boolean }>;
+  stopDaemon(): Promise<{ running: boolean }>;
+  getStatus(): Promise<{ running: boolean; peerCount: number; relayConnected: boolean; notificationPermission: boolean; slogan?: string }>;
+  requestNotificationPermission(): Promise<{ granted: boolean }>;
+  addListener(eventName: 'syncRequested' | 'daemonStopped', listenerFunc: (data: any) => void): Promise<{ remove: () => Promise<void> }>;
+}>('MeshDaemon');
+
+const DAEMON_STORAGE_KEY = 'nexvault_background_daemon';
+
+function isAndroidNative(): boolean {
+  return typeof window !== 'undefined' && (window as any).Capacitor?.getPlatform?.() === 'android';
+}
+
+export function getBackgroundDaemonEnabled(): boolean {
+  if (typeof localStorage === 'undefined') return true;
+  const raw = localStorage.getItem(DAEMON_STORAGE_KEY);
+  return raw === null ? true : raw === 'true';
+}
+
+export async function getMeshDaemonStatus(): Promise<{
+  enabled: boolean;
+  running: boolean;
+  notificationPermission: boolean;
+  slogan: string;
+}> {
+  const enabled = getBackgroundDaemonEnabled();
+  if (!isAndroidNative()) {
+    return {
+      enabled,
+      running: enabled && isVaultUnlocked() && isRelayOpen(),
+      notificationPermission: true,
+      slogan: DAEMON_SLOGAN
+    };
+  }
+  try {
+    const res = await MeshDaemon.getStatus();
+    return {
+      enabled,
+      running: Boolean(res?.running),
+      notificationPermission: res?.notificationPermission !== false,
+      slogan: res?.slogan || DAEMON_SLOGAN
+    };
+  } catch {
+    return { enabled, running: false, notificationPermission: true, slogan: DAEMON_SLOGAN };
+  }
+}
+
+export async function requestDaemonNotificationPermission(): Promise<boolean> {
+  if (!isAndroidNative()) return true;
+  try {
+    const res = await MeshDaemon.requestNotificationPermission();
+    return Boolean(res?.granted);
+  } catch {
+    return false;
+  }
+}
+
+export async function syncNativeMeshDaemonNotification(customStatusText = '', autoStart = false): Promise<{ running: boolean; notificationPermission: boolean }> {
+  const enabled = getBackgroundDaemonEnabled();
+  const snapshot = getMeshStatusSnapshot();
+  const peerCount = snapshot.peers.filter(p => p.online && snapshot.relayConnected).length;
+  if (!isAndroidNative()) {
+    return { running: enabled && isVaultUnlocked(), notificationPermission: true };
+  }
+  if (!enabled || !isVaultUnlocked()) {
+    try { await MeshDaemon.stopDaemon(); } catch {}
+    return { running: false, notificationPermission: true };
+  }
+  try {
+    const current = await MeshDaemon.getStatus();
+    if (current?.running) {
+      const res = await MeshDaemon.updateStatus({
+        peerCount,
+        relayConnected: snapshot.relayConnected,
+        statusText: customStatusText
+      });
+      return { running: Boolean(res?.running), notificationPermission: current.notificationPermission !== false };
+    }
+    if (autoStart) {
+      const res = await MeshDaemon.startDaemon({
+        peerCount,
+        relayConnected: snapshot.relayConnected,
+        statusText: customStatusText
+      });
+      return { running: Boolean(res?.running), notificationPermission: res?.notificationPermission !== false };
+    }
+    return { running: false, notificationPermission: current?.notificationPermission !== false };
+  } catch {
+    return { running: false, notificationPermission: true };
+  }
+}
+
+export async function stopNativeMeshDaemon(): Promise<void> {
+  if (!isAndroidNative()) return;
+  try {
+    await MeshDaemon.stopDaemon();
+  } catch {}
+}
+
+export async function setBackgroundDaemonEnabled(enabled: boolean): Promise<{
+  enabled: boolean;
+  running: boolean;
+  notificationPermission: boolean;
+}> {
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem(DAEMON_STORAGE_KEY, String(Boolean(enabled)));
+  }
+  if (!enabled) {
+    await stopNativeMeshDaemon();
+    return { enabled: false, running: false, notificationPermission: true };
+  }
+  const granted = await requestDaemonNotificationPermission();
+  const res = await syncNativeMeshDaemonNotification('', true);
+  return {
+    enabled: true,
+    running: res.running,
+    notificationPermission: granted && res.notificationPermission
+  };
+}
+
+export async function attachMeshDaemonNativeListeners(
+  onSyncRequested: () => void,
+  onDaemonStopped: () => void
+): Promise<() => void> {
+  if (!isAndroidNative()) return () => {};
+  const handles: { remove: () => Promise<void> }[] = [];
+  try {
+    handles.push(await MeshDaemon.addListener('syncRequested', () => onSyncRequested()));
+    handles.push(await MeshDaemon.addListener('daemonStopped', () => onDaemonStopped()));
+  } catch {}
+  return () => {
+    for (const h of handles) {
+      h.remove().catch(() => {});
+    }
+  };
+}
+
 export interface StoredCredential {
   service: string;
   credential: string;
@@ -301,6 +442,9 @@ function emitMeshPeersUpdate() {
   try {
     currentCallbacks?.onPeersUpdated?.(getMeshStatusSnapshot());
   } catch {}
+  if (isVaultUnlocked() && getBackgroundDaemonEnabled()) {
+    syncNativeMeshDaemonNotification('', false).catch(() => {});
+  }
 }
 
 export function getDefaultRelayUrl(): string {
@@ -468,6 +612,7 @@ export function lockVault() {
   sessionKey = null;
   sessionSalt = null;
   cachedState = null;
+  stopNativeMeshDaemon().catch(() => {});
   emitMeshPeersUpdate();
 }
 
@@ -2086,6 +2231,7 @@ export function initMobileVault() {
       failAllPendingPings('NexGrid stopped');
       currentCallbacks?.onStatusChange?.('disconnected');
       currentCallbacks?.onLog?.('NexGrid stopped.');
+      stopNativeMeshDaemon().catch(() => {});
       emitMeshPeersUpdate();
       return { success: true };
     },

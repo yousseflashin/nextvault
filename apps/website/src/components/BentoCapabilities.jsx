@@ -70,9 +70,18 @@ export default function BentoCapabilities() {
                 </div>
                 <div className="sm:text-right min-w-0">
                   <span className="text-white font-bold block truncate">Mobile Node (Android APK)</span>
-                  <span className="text-[10px] text-dw-dim block">Native Autofill + QR · {mobileSize}</span>
+                  <span className="text-[10px] text-dw-dim block">Foreground Mesh Daemon + Autofill · {mobileSize}</span>
                 </div>
               </div>
+            </div>
+
+            <div className="mt-3 px-3.5 py-2.5 rounded-xl bg-dw-green/5 border border-dw-green/25 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-dw-green italic font-medium">
+                “Zero-Knowledge. Always in Sync. Nowhere in the Cloud.”
+              </span>
+              <span className="font-mono text-[10px] text-dw-muted uppercase tracking-wider">
+                Always-On Tray &amp; Android Foreground Daemon
+              </span>
             </div>
           </div>
 

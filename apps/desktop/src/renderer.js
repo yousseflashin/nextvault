@@ -217,11 +217,168 @@
 
     let securityStatusTimer = null;
 
+    let latestDaemonStatus = {
+      enabled: true,
+      relayConnected: false,
+      onlinePeers: 0,
+      totalPeers: 0,
+      slogan: 'Zero-Knowledge. Always in Sync. Nowhere in the Cloud.'
+    };
+
+    function updateDesktopOverviewStats() {
+      const loginsEl = $('stat-logins-count');
+      if (loginsEl) loginsEl.textContent = String(cachedVaultEntries.length || 0);
+
+      const otpEl = $('stat-otp-count');
+      if (otpEl) otpEl.textContent = String(cachedOTPEntries.length || 0);
+
+      const peersEl = $('stat-peers-count');
+      const peersSubEl = $('stat-peers-sub');
+      const online = Number(latestDaemonStatus.onlinePeers || 0);
+      const total = Number(latestDaemonStatus.totalPeers || 0);
+      if (peersEl) {
+        peersEl.textContent = `${online} / ${total}`;
+        peersEl.style.color = online > 0 ? 'var(--nv-primary)' : '#ffffff';
+      }
+      if (peersSubEl) {
+        if (!latestDaemonStatus.relayConnected) {
+          peersSubEl.textContent = 'Relay offline';
+        } else if (online > 0) {
+          peersSubEl.textContent = 'X25519 E2E tunnel live';
+        } else if (total > 0) {
+          peersSubEl.textContent = 'Paired peers offline';
+        } else {
+          peersSubEl.textContent = 'Relay connected · 0 paired';
+        }
+      }
+
+      const daemonValEl = $('stat-daemon-state');
+      const daemonSubEl = $('stat-daemon-sub');
+      if (daemonValEl) {
+        daemonValEl.textContent = latestDaemonStatus.enabled ? 'ON' : 'OFF';
+        daemonValEl.style.color = latestDaemonStatus.enabled ? 'var(--nv-primary)' : 'var(--nv-muted)';
+      }
+      if (daemonSubEl) {
+        daemonSubEl.textContent = latestDaemonStatus.enabled
+          ? (latestDaemonStatus.relayConnected ? 'Tray sync active' : 'Tray daemon standby')
+          : 'Exits on window close';
+      }
+    }
+
+    function applyDaemonStatusUI(status) {
+      if (!status || typeof status !== 'object') return;
+      latestDaemonStatus = { ...latestDaemonStatus, ...status };
+
+      const toggle = $('setting-daemon-toggle');
+      if (toggle) toggle.checked = Boolean(latestDaemonStatus.enabled);
+
+      const card = $('desktop-daemon-card');
+      if (card) {
+        card.style.borderColor = latestDaemonStatus.enabled ? 'rgba(16, 185, 129, 0.35)' : 'var(--nv-border)';
+      }
+
+      const sidebarBadge = $('daemon-sidebar-badge');
+      if (sidebarBadge) {
+        sidebarBadge.textContent = latestDaemonStatus.enabled
+          ? (latestDaemonStatus.relayConnected ? 'LIVE' : 'ARMED')
+          : 'OFF';
+        sidebarBadge.style.color = latestDaemonStatus.enabled ? 'var(--nv-primary)' : 'var(--nv-muted)';
+      }
+
+      const settingsBadge = $('daemon-settings-badge');
+      if (settingsBadge) {
+        if (latestDaemonStatus.enabled && latestDaemonStatus.relayConnected) {
+          settingsBadge.textContent = `LIVE · ${latestDaemonStatus.onlinePeers || 0} PEER${latestDaemonStatus.onlinePeers === 1 ? '' : 'S'}`;
+          settingsBadge.className = 'nv-badge success';
+        } else if (latestDaemonStatus.enabled) {
+          settingsBadge.textContent = 'ARMED · STANDBY';
+          settingsBadge.className = 'nv-badge';
+        } else {
+          settingsBadge.textContent = 'DISABLED';
+          settingsBadge.className = 'nv-badge';
+        }
+      }
+
+      const sloganEl = $('daemon-settings-slogan');
+      if (sloganEl && latestDaemonStatus.slogan) {
+        sloganEl.textContent = `“${latestDaemonStatus.slogan}”`;
+      }
+
+      const metaEl = $('daemon-settings-meta');
+      if (metaEl) {
+        if (!latestDaemonStatus.enabled) {
+          metaEl.textContent = '○ Background tray daemon disabled · closing window quits app';
+        } else if (latestDaemonStatus.relayConnected) {
+          metaEl.textContent = `● ${latestDaemonStatus.onlinePeers || 0} / ${latestDaemonStatus.totalPeers || 0} peer(s) online · Encrypted tray sync active`;
+        } else {
+          metaEl.textContent = '○ Tray daemon armed · Waiting for NexGrid relay connection';
+        }
+      }
+
+      updateDesktopOverviewStats();
+    }
+
+    async function initDaemonUI() {
+      try {
+        if (window.nexVault?.getDaemonConfig) {
+          const res = await window.nexVault.getDaemonConfig();
+          if (res?.success) applyDaemonStatusUI(res);
+        }
+      } catch (e) {}
+    }
+
+    async function toggleDesktopDaemon(enabled) {
+      try {
+        if (window.nexVault?.setDaemonConfig) {
+          const res = await window.nexVault.setDaemonConfig(Boolean(enabled));
+          if (res?.success) {
+            applyDaemonStatusUI(res);
+            setStatus(enabled
+              ? 'Background sync daemon enabled — closing window keeps mesh sync alive in tray.'
+              : 'Background sync daemon disabled — closing window will exit NextVault.');
+          }
+        }
+      } catch (e) {
+        setStatus('Error updating daemon setting: ' + e.message);
+      }
+    }
+
+    async function minimizeToDesktopDaemon() {
+      try {
+        if (window.nexVault?.minimizeToDaemon) {
+          await window.nexVault.minimizeToDaemon();
+        }
+      } catch (e) {
+        setStatus('Could not minimize to tray: ' + e.message);
+      }
+    }
+
+    // Global keyboard shortcuts (Ctrl/Cmd+K for quick vault search, Esc to close modals)
+    window.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        const ws = $('main-workspace');
+        if (ws && ws.style.display !== 'none') {
+          e.preventDefault();
+          if (activePage !== 'vault') navigateTo('vault');
+          const searchInput = $('vault-search-input');
+          if (searchInput) {
+            searchInput.focus();
+            searchInput.select();
+          }
+        }
+      } else if (e.key === 'Escape') {
+        if ($('credential-modal')?.style.display === 'flex') closeCredentialModal();
+        if ($('otp-modal')?.style.display === 'flex') closeOtpModal();
+        if ($('desktop-import-modal')?.style.display === 'flex') closeBulkImportModal();
+      }
+    });
+
     function showWorkspace() {
       $('auth-container').style.display = 'none';
       $('main-workspace').style.display = 'flex';
       navigateTo('vault');
       initAutoLockUI();
+      initDaemonUI();
       refreshSecurityStatus();
       if (!securityStatusTimer) {
         securityStatusTimer = setInterval(refreshSecurityStatus, 10000);
@@ -387,9 +544,12 @@
         if ($('count-logins-desk')) $('count-logins-desk').textContent = cachedVaultEntries.length;
         try {
           const otpRes = await window.nexVault.listOTPs?.();
-          if ($('count-2fa-desk')) $('count-2fa-desk').textContent = otpRes?.entries?.length || otpRes?.otps?.length || 0;
-          if ($('count-all-desk')) $('count-all-desk').textContent = cachedVaultEntries.length + (otpRes?.entries?.length || otpRes?.otps?.length || 0);
+          const otpCount = otpRes?.entries?.length || otpRes?.otps?.length || 0;
+          if (Array.isArray(otpRes?.entries)) cachedOTPEntries = otpRes.entries;
+          if ($('count-2fa-desk')) $('count-2fa-desk').textContent = otpCount;
+          if ($('count-all-desk')) $('count-all-desk').textContent = cachedVaultEntries.length + otpCount;
         } catch {}
+        updateDesktopOverviewStats();
         filterVaultEntries();
       } catch (e) { setStatus('Error: ' + e.message); }
     }
@@ -824,6 +984,7 @@
       try {
         const r = await window.nexVault.listOTPs();
         cachedOTPEntries = r.entries || [];
+        updateDesktopOverviewStats();
         filterOTPEntries();
         if (!otpTimer) {
           otpTimer = setInterval(updateOTPCountdowns, 1000);
@@ -1292,6 +1453,13 @@
         const prevById = new Map(this.nodes.filter(n => !n.isLocal).map(n => [n.deviceId, n]));
         const total = deduped.length;
         const onlineCount = deduped.filter(d => d.online && this.relayConnected).length;
+        latestDaemonStatus = {
+          ...latestDaemonStatus,
+          relayConnected: Boolean(this.relayConnected),
+          onlinePeers: onlineCount,
+          totalPeers: total
+        };
+        updateDesktopOverviewStats();
 
         const statusBadge = $('mesh-topo-status');
         const statusDot = $('mesh-topo-dot');
@@ -2527,9 +2695,16 @@
           setStatus(`Peer "${prompt.fromDeviceName || 'Peer'}" prompted check-in`);
         });
       }
+      if (window.nexVault.onDaemonStatus) {
+        window.nexVault.onDaemonStatus((status) => {
+          applyDaemonStatusUI(status);
+        });
+      }
     }
 
     // Expose helpers
+    window.toggleDesktopDaemon = toggleDesktopDaemon;
+    window.minimizeToDesktopDaemon = minimizeToDesktopDaemon;
     window.desktopMeshVisualizer = desktopMeshVisualizer;
     window.grantPeerExtensionUI = grantPeerExtensionUI;
     window.requestPeerToExtendUI = requestPeerToExtendUI;

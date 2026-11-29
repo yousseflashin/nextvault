@@ -18,14 +18,15 @@
     }
 
     .nv-popup {
-      padding: 0.85rem;
+      padding: 0.9rem;
+      background: radial-gradient(circle at top right, rgba(16, 185, 129, 0.08), transparent 55%);
     }
 
     .nv-popup-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding-bottom: 0.65rem;
+      padding-bottom: 0.7rem;
       border-bottom: 1px solid var(--nv-border);
       margin-bottom: 0.75rem;
     }
@@ -104,6 +105,7 @@
 
     .nv-popup-status.connected .dot {
       background: var(--nv-primary);
+      box-shadow: 0 0 8px var(--nv-primary);
     }
 
     .nv-popup-input, .nv-popup-textarea {
@@ -203,13 +205,23 @@
 
     .popup-view.active {
       display: block;
+      animation: nvFadeUp 0.18s var(--nv-ease-spring);
     }
 
     .nv-popup-hint {
-      font-size: 0.65rem;
+      font-size: 0.64rem;
       color: var(--nv-muted);
       text-align: center;
-      margin-top: 0.5rem;
+      margin-top: 0.65rem;
+      padding-top: 0.55rem;
+      border-top: 1px solid var(--nv-border-subtle);
+      letter-spacing: 0.01em;
+    }
+
+    .nv-popup-hint strong {
+      color: #34d399;
+      font-weight: 500;
+      font-style: italic;
     }
   </style>
 </head>
@@ -271,7 +283,7 @@
       <button class="nv-popup-btn danger" id="clear-token" type="button">Clear Saved Token</button>
     </div>
 
-    <div class="nv-popup-hint">Decentralized P2P Mesh · Zero cloud middlemen</div>
+    <div class="nv-popup-hint"><strong>“Zero-Knowledge. Always in Sync. Nowhere in the Cloud.”</strong></div>
   </div>
 
   <script src="popup.js"></script>

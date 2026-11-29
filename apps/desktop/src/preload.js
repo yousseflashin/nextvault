@@ -92,6 +92,10 @@ contextBridge.exposeInMainWorld('nexVault', {
   getMeshStatus: () => ipcRenderer.invoke('get-mesh-status'),
   pingPeer: (peerId) => ipcRenderer.invoke('ping-peer', peerId),
   pingAllPeers: () => ipcRenderer.invoke('ping-all-peers'),
+  getDaemonConfig: () => ipcRenderer.invoke('get-daemon-config'),
+  setDaemonConfig: (config) => ipcRenderer.invoke('set-daemon-config', config),
+  minimizeToDaemon: () => ipcRenderer.invoke('minimize-to-daemon'),
+  onDaemonStatus: (callback) => ipcRenderer.on('daemon-status', (event, data) => callback(data)),
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
   applyUpdate: (downloadUrl) => ipcRenderer.invoke('apply-update', downloadUrl),
   onUpdateProgress: (callback) => {

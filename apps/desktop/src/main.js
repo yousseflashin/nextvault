@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const https = require('https');
@@ -491,6 +491,7 @@ async function autoStartNexGrid() {
 }
 
 nexGrid.on('relay-disconnected', (info) => {
+  refreshTrayMenu();
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('grid-status', { status: 'disconnected', relayUrl: nexGrid.relayUrl, peers: [] });
   }
@@ -506,7 +507,12 @@ nexGrid.on('relay-disconnected', (info) => {
   }, 3000);
 });
 
+nexGrid.on('relay-connected', () => {
+  refreshTrayMenu();
+});
+
 nexGrid.on('peer-left', (peerId) => {
+  refreshTrayMenu();
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('peer-left', peerId);
   }
@@ -546,6 +552,7 @@ nexGrid.on('peer-connected', (peerId) => {
 const notifiedMeshPeers = new Set();
 
 nexGrid.on('peer-list', (peers) => {
+  refreshTrayMenu();
   if (!Array.isArray(peers)) return;
   for (const peer of peers) {
     if (peer.deviceId && peer.deviceId !== nexGrid.deviceId) {
@@ -579,6 +586,7 @@ nexGrid.on('peer-list', (peers) => {
 });
 
 nexGrid.on('peer-joined', (peer) => {
+  refreshTrayMenu();
   if (peer && peer.deviceId && peer.deviceId !== nexGrid.deviceId) {
     console.log(`[Desktop] Mesh peer joined room: ${peer.deviceName || peer.deviceId}. Registering & syncing.`);
     if (peer.publicKey) {
@@ -2202,10 +2210,172 @@ ipcMain.handle('get-app-version', async () => {
 
 ipcMain.handle('remove-trusted-device', async (event, deviceId) => {
   const ok = removeTrustedDevice(deviceId);
+  refreshTrayMenu();
   return { success: ok };
 });
 
+const DAEMON_SLOGAN = 'Zero-Knowledge. Always in Sync. Nowhere in the Cloud.';
 let appTray = null;
+let hasShownTrayDaemonNotice = false;
+
+function isBackgroundDaemonEnabled() {
+  try {
+    const val = nexVaultSecurity.store.get('settings.backgroundDaemon');
+    return val === undefined ? true : Boolean(val);
+  } catch {
+    return true;
+  }
+}
+
+function setBackgroundDaemonEnabled(enabled) {
+  try {
+    nexVaultSecurity.store.set('settings.backgroundDaemon', Boolean(enabled));
+  } catch {}
+  refreshTrayMenu();
+  emitDaemonStatus();
+}
+
+function getDaemonStatus() {
+  const relayConnected = nexGrid.isRelayConnected();
+  const onlinePeersCount = relayConnected ? nexGrid.connectedRelayPeers.size : 0;
+  return {
+    enabled: isBackgroundDaemonEnabled(),
+    runningInBackground: Boolean(mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()),
+    trayAvailable: Boolean(appTray),
+    relayConnected,
+    onlinePeersCount,
+    slogan: DAEMON_SLOGAN
+  };
+}
+
+function emitDaemonStatus() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('daemon-status', getDaemonStatus());
+  }
+}
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  emitDaemonStatus();
+}
+
+function hideToBackgroundDaemon(showNotice = true) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.hide();
+  refreshTrayMenu();
+  emitDaemonStatus();
+  if (showNotice && !hasShownTrayDaemonNotice && Notification.isSupported()) {
+    hasShownTrayDaemonNotice = true;
+    try {
+      const iconPath = path.join(__dirname, 'assets', 'icon.png');
+      const onlineCount = nexGrid.isRelayConnected() ? nexGrid.connectedRelayPeers.size : 0;
+      const body = nexGrid.isRelayConnected()
+        ? `${DAEMON_SLOGAN}\nMesh live in background (${onlineCount} peer${onlineCount === 1 ? '' : 's'} online).`
+        : `${DAEMON_SLOGAN}\nRunning quietly in system tray.`;
+      const notif = new Notification({
+        title: 'NextVault Mesh Daemon Active',
+        body,
+        icon: fs.existsSync(iconPath) ? iconPath : undefined,
+        silent: true
+      });
+      notif.on('click', () => showMainWindow());
+      notif.show();
+    } catch {}
+  }
+}
+
+function refreshTrayMenu() {
+  if (!appTray) return;
+  try {
+    const relayConnected = nexGrid.isRelayConnected();
+    const peerCount = relayConnected ? nexGrid.connectedRelayPeers.size : 0;
+    const daemonEnabled = isBackgroundDaemonEnabled();
+    const statusLine = relayConnected
+      ? `● Mesh Daemon Live · ${peerCount} peer${peerCount === 1 ? '' : 's'} online`
+      : '○ Mesh Daemon Standby · Relay offline';
+
+    appTray.setToolTip(`NextVault Daemon — ${statusLine}\n${DAEMON_SLOGAN}`);
+
+    const contextMenu = Menu.buildFromTemplate([
+      {
+        label: statusLine,
+        enabled: false
+      },
+      {
+        label: DAEMON_SLOGAN,
+        enabled: false
+      },
+      { type: 'separator' },
+      {
+        label: (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) ? 'Hide to Background Daemon' : 'Open NextVault',
+        click: () => {
+          if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+            hideToBackgroundDaemon(false);
+          } else {
+            showMainWindow();
+          }
+        }
+      },
+      {
+        label: 'Sync Mesh Now',
+        click: () => {
+          broadcastVaultToPeers({ bidirectional: true });
+        }
+      },
+      {
+        label: `Background Daemon: ${daemonEnabled ? 'ON' : 'OFF'}`,
+        type: 'checkbox',
+        checked: daemonEnabled,
+        click: (menuItem) => {
+          setBackgroundDaemonEnabled(menuItem.checked);
+        }
+      },
+      {
+        label: 'Check for Updates...',
+        click: () => {
+          showMainWindow();
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('trigger-update-check');
+          }
+        }
+      },
+      { type: 'separator' },
+      {
+        label: 'Quit NextVault (Stop Daemon)',
+        click: () => {
+          app.isQuitting = true;
+          app.quit();
+        }
+      }
+    ]);
+
+    appTray.setContextMenu(contextMenu);
+  } catch (err) {
+    console.warn('[Desktop] Tray menu update notice:', err.message);
+  }
+}
+
+ipcMain.handle('get-daemon-config', async () => {
+  return { success: true, ...getDaemonStatus() };
+});
+
+ipcMain.handle('set-daemon-config', async (event, config) => {
+  if (config && typeof config.enabled === 'boolean') {
+    setBackgroundDaemonEnabled(config.enabled);
+  }
+  return { success: true, ...getDaemonStatus() };
+});
+
+ipcMain.handle('minimize-to-daemon', async () => {
+  hideToBackgroundDaemon(true);
+  return { success: true, ...getDaemonStatus() };
+});
 
 function setupTray() {
   if (appTray) return;
@@ -2215,49 +2385,16 @@ function setupTray() {
   try {
     const iconImage = nativeImage.createFromPath(iconPath).resize({ width: 22, height: 22 });
     appTray = new Tray(iconImage);
-    appTray.setToolTip('NexVault - Local-First Encrypted Vault');
-
-    const contextMenu = Menu.buildFromTemplate([
-      {
-        label: 'Open NexVault',
-        click: () => {
-          if (mainWindow) {
-            if (mainWindow.isMinimized()) mainWindow.restore();
-            mainWindow.show();
-            mainWindow.focus();
-          }
-        }
-      },
-      {
-        label: 'Check for Updates...',
-        click: () => {
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            if (mainWindow.isMinimized()) mainWindow.restore();
-            mainWindow.show();
-            mainWindow.focus();
-            mainWindow.webContents.send('trigger-update-check');
-          }
-        }
-      },
-      { type: 'separator' },
-      {
-        label: 'Quit NexVault',
-        click: () => {
-          app.isQuitting = true;
-          app.quit();
-        }
-      }
-    ]);
-
-    appTray.setContextMenu(contextMenu);
+    refreshTrayMenu();
     appTray.on('click', () => {
-      if (mainWindow) {
+      if (mainWindow && !mainWindow.isDestroyed()) {
         if (mainWindow.isVisible()) {
-          mainWindow.hide();
+          hideToBackgroundDaemon(false);
         } else {
-          mainWindow.show();
-          mainWindow.focus();
+          showMainWindow();
         }
+      } else {
+        showMainWindow();
       }
     });
   } catch (err) {
@@ -2271,7 +2408,10 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
+    minWidth: 900,
+    minHeight: 620,
     title: 'NextVault',
+    backgroundColor: '#0b0d14',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -2282,6 +2422,25 @@ function createWindow() {
   });
 
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
+
+  // Normal window close minimizes to background daemon tray so mesh sync stays alive.
+  // System shutdown / Quit from tray sets app.isQuitting = true and exits cleanly.
+  mainWindow.on('close', (event) => {
+    if (!app.isQuitting && isBackgroundDaemonEnabled()) {
+      event.preventDefault();
+      hideToBackgroundDaemon(true);
+    }
+  });
+
+  mainWindow.on('show', () => {
+    refreshTrayMenu();
+    emitDaemonStatus();
+  });
+
+  mainWindow.on('hide', () => {
+    refreshTrayMenu();
+    emitDaemonStatus();
+  });
 
   // Open DevTools in development
   if (process.env.NODE_ENV === 'development') {
@@ -2305,25 +2464,32 @@ app.whenReady().then(() => {
   startExtensionServer();
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    showMainWindow();
   });
 });
 
 app.on('second-instance', () => {
-  if (mainWindow) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
-  }
+  showMainWindow();
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  if (app.isQuitting || !isBackgroundDaemonEnabled()) {
+    if (process.platform !== 'darwin') app.quit();
+  }
 });
 
-// Handle application quit
+// Handle system termination & application quit cleanly
+process.on('SIGTERM', () => {
+  app.isQuitting = true;
+  app.quit();
+});
+process.on('SIGINT', () => {
+  app.isQuitting = true;
+  app.quit();
+});
+
 app.on('before-quit', () => {
-  // Clean up resources
+  app.isQuitting = true;
   nexGrid.closeAll();
   if (extensionServer) extensionServer.close();
 });
