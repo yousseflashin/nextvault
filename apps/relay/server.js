@@ -12,6 +12,28 @@ function createRelayServer({
   const wss = new WebSocketServer({ server: httpServer, maxPayload: 2 * 1024 * 1024 });
   const rooms = new Map();
 
+  // Periodic WebSocket protocol heartbeat to detect dead/uninstalled peers
+  // whose TCP connections dropped without a clean close frame.
+  const heartbeatInterval = setInterval(() => {
+    for (const client of wss.clients) {
+      if (client.readyState !== client.OPEN) continue;
+      if (client.isAlive === false) {
+        client.terminate();
+        continue;
+      }
+      client.isAlive = false;
+      try {
+        client.ping();
+      } catch {
+        client.terminate();
+      }
+    }
+  }, 15000);
+  if (typeof heartbeatInterval.unref === 'function') {
+    heartbeatInterval.unref();
+  }
+  httpServer.on('close', () => clearInterval(heartbeatInterval));
+
   app.disable('x-powered-by');
 
   app.get('/health', (_req, res) => {
@@ -22,6 +44,10 @@ function createRelayServer({
     let session;
     let windowStart = Date.now();
     let windowCount = 0;
+    socket.isAlive = true;
+    socket.on('pong', () => {
+      socket.isAlive = true;
+    });
 
     // Drop sockets that never authenticate.
     const authTimer = setTimeout(() => {
@@ -158,7 +184,16 @@ function createRelayServer({
             sendJson(peer.socket, {
               type: 'signal',
               from: session.deviceId,
+              ...(typeof message.refId === 'string' ? { refId: message.refId } : {}),
               payload: message.payload,
+            });
+          } else {
+            // Zero-knowledge delivery feedback: notify sender that target peer is offline/not in room
+            sendJson(socket, {
+              type: 'peer-unreachable',
+              to: message.to,
+              ...(typeof message.refId === 'string' ? { refId: message.refId } : {}),
+              reason: 'Peer is offline or not connected to relay',
             });
           }
         }

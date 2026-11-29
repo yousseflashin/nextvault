@@ -133,6 +133,7 @@ class SyncEngine {
               logicalCounter: remoteClock.counter,
               peerId: remoteClock.peerId
             };
+            stateChanged = true;
           }
         } else {
           deletedRecords.push({
@@ -142,6 +143,7 @@ class SyncEngine {
             logicalCounter: remoteClock.counter,
             peerId: remoteClock.peerId
           });
+          stateChanged = true;
         }
       }
     }

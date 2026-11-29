@@ -806,19 +806,19 @@
             <div class="nv-mesh-toolbar">
               <div style="display: flex; align-items: center; gap: 0.65rem;">
                 <div style="font-weight: 600; color: #fff; font-size: 0.95rem; display: flex; align-items: center; gap: 0.5rem;">
-                  <span class="nv-pulse-dot"></span>
+                  <span class="nv-pulse-dot" id="mesh-topo-dot"></span>
                   <span>NexGrid Serverless Mesh Topology</span>
                 </div>
-                <span class="nv-badge success" id="mesh-topo-status">Decentralized P2P Active</span>
+                <span class="nv-badge" id="mesh-topo-status">Connecting...</span>
               </div>
               <div style="display: flex; gap: 0.45rem; align-items: center; flex-wrap: wrap;">
                 <button class="nv-btn nv-btn-sm" type="button" onclick="desktopMeshVisualizer.beamExtensionGrant()">
                   Extend Safe Period
                 </button>
                 <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="desktopMeshVisualizer.pingAllPeers()">
-                  Discover Peers
+                  Ping Peers
                 </button>
-                <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="desktopMeshVisualizer.simulateVaultSync()">
+                <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="desktopMeshVisualizer.syncMeshNow()">
                   Sync Mesh
                 </button>
               </div>

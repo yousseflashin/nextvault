@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import { Component, useState, useEffect, useRef, useMemo } from 'react';
+import type { CSSProperties, ErrorInfo, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import nexVaultIcon from './assets/icon.png';
 import nexVaultCover from './assets/cover.jpg';
@@ -31,9 +31,62 @@ import {
   grantPeerSecurityExtension,
   requestPeerToExtend,
   emergencyNukeVault,
+  getMeshStatusSnapshot,
+  pingMobilePeer,
+  pingAllMobilePeers,
+  type MeshPeerStatus,
+  type MeshPingResult,
   type PeerExtensionRequest
 } from './mobileVault';
 import { startCameraQrScanner, scanQrFromImageSource, requestCameraPermission } from './qrScanner';
+
+class MobileErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Unexpected rendering error' };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('[NexVault Mobile] Uncaught UI error:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="nv-app" style={{ padding: '2rem 1.25rem', justifyContent: 'center', alignItems: 'center' }}>
+          <div className="nv-card" style={{ maxWidth: '420px', width: '100%', textAlign: 'center' }}>
+            <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#fff', marginBottom: '0.5rem' }}>
+              NextVault Recovery
+            </div>
+            <p style={{ fontSize: '0.8rem', color: 'var(--nv-muted)', marginBottom: '0.85rem' }}>
+              The interface encountered an unexpected error and prevented a blank screen.
+            </p>
+            <div className="nv-terminal" style={{ textAlign: 'left', marginBottom: '1rem', fontSize: '0.72rem' }}>
+              {this.state.message}
+            </div>
+            <button
+              className="nv-btn"
+              onClick={() => {
+                this.setState({ hasError: false, message: '' });
+                window.location.reload();
+              }}
+            >
+              Reload App
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 function MobilePaginationBar({
   currentPage,
@@ -188,12 +241,22 @@ function Card({ children, style }: { children: ReactNode; style?: CSSProperties 
 }
 
 function MobileMeshVisualizer({
-  trustedDevices,
+  meshPeers,
+  relayConnected,
+  lastMeshEvent,
   onExtendPeer,
+  onSyncMesh,
+  onPingPeers,
+  onPingSinglePeer,
   showToast
 }: {
-  trustedDevices: { deviceId: string; deviceName?: string }[];
+  meshPeers: MeshPeerStatus[];
+  relayConnected: boolean;
+  lastMeshEvent: { id: number; type: 'ping-ok' | 'rejected' | 'sync' | 'grant' | 'ack' | 'offline'; peerId: string; latencyMs?: number | null; reason?: string } | null;
   onExtendPeer: (peerId: string, duration: string) => void;
+  onSyncMesh: () => Promise<void>;
+  onPingPeers: () => Promise<void>;
+  onPingSinglePeer: (peerId: string) => Promise<void>;
   showToast: (msg: string) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -201,99 +264,141 @@ function MobileMeshVisualizer({
   const nodesRef = useRef<any[]>([]);
   const packetsRef = useRef<any[]>([]);
   const ripplesRef = useRef<any[]>([]);
-
-  const defaultNodes = useMemo(() => [
-    { id: 0, name: "This Phone", type: "mobile", icon: "📱", x: 0.5, y: 0.5, isLocal: true, safeHours: 24, latency: 0, color: "#10b981", deviceId: "local" },
-    { id: 1, name: "MacBook Pro", type: "laptop", icon: "💻", x: 0.22, y: 0.32, isLocal: false, safeHours: 23.8, latency: 14, color: "#0ea5e9", deviceId: "peer-mac" },
-    { id: 2, name: "Linux Node", type: "desktop", icon: "🖥️", x: 0.78, y: 0.32, isLocal: false, safeHours: 720, latency: 9, color: "#f59e0b", deviceId: "peer-linux" },
-    { id: 3, name: "Workstation", type: "desktop", icon: "🖥️", x: 0.5, y: 0.82, isLocal: false, safeHours: 168, latency: 16, color: "#a855f7", deviceId: "peer-work" }
-  ], []);
+  const rejectMarksRef = useRef<any[]>([]);
 
   useEffect(() => {
-    const deduped: typeof trustedDevices = [];
+    const deduped: MeshPeerStatus[] = [];
     const seen = new Set<string>();
-    for (const d of trustedDevices) {
+    for (const d of meshPeers) {
       if (!d) continue;
-      const key = (d.deviceId || d.deviceName || '').trim();
+      const key = (d.deviceId || '').trim();
       if (key && !seen.has(key)) {
         seen.add(key);
         deduped.push(d);
       }
     }
 
-    if (!deduped.length) {
-      nodesRef.current = defaultNodes;
-    } else {
-      const angles = [0.3 * Math.PI, 0.8 * Math.PI, 1.3 * Math.PI, 1.8 * Math.PI];
-      const newNodes = [
-        { id: 0, name: "This Phone", type: "mobile", icon: "📱", x: 0.5, y: 0.5, isLocal: true, safeHours: 24, latency: 0, color: "#10b981", deviceId: "local" }
-      ];
-      deduped.forEach((d, idx) => {
-        const a = angles[idx % angles.length];
-        const dist = 0.36;
-        const x = 0.5 + Math.cos(a) * dist;
-        const y = 0.5 + Math.sin(a) * (dist * 0.85);
-        newNodes.push({
-          id: idx + 1,
-          name: d.deviceName || 'Peer Node',
-          type: 'desktop',
-          icon: '💻',
-          x: Math.max(0.16, Math.min(0.84, x)),
-          y: Math.max(0.18, Math.min(0.82, y)),
-          isLocal: false,
-          safeHours: 24,
-          latency: 14 + idx * 4,
-          color: '#0ea5e9',
-          deviceId: d.deviceId
-        });
-      });
-      nodesRef.current = newNodes;
-    }
-  }, [trustedDevices, defaultNodes]);
+    const localNode = {
+      id: 0,
+      name: 'This Phone',
+      type: 'mobile',
+      icon: 'MOB',
+      x: 0.5,
+      y: 0.5,
+      isLocal: true,
+      online: relayConnected,
+      rejected: false,
+      latencyMs: 0,
+      rejectReason: null,
+      lastSeenAt: null,
+      color: relayConnected ? '#10b981' : '#64748b',
+      deviceId: 'local'
+    };
 
-  const addPacket = (fromIdx: number, toIdx: number, type: string, payload: any) => {
+    const newNodes: any[] = [localNode];
+    const total = deduped.length;
+    deduped.forEach((d, idx) => {
+      const a = ((idx / Math.max(1, total)) * Math.PI * 2) - (Math.PI / 2) + (total === 1 ? Math.PI * 0.2 : 0);
+      const dist = 0.35;
+      const x = 0.5 + Math.cos(a) * dist;
+      const y = 0.5 + Math.sin(a) * (dist * 0.85);
+      const isOnline = Boolean(d.online && relayConnected);
+      const isRejected = !isOnline && Boolean(d.rejected);
+      const isPhone = /android|phone|pixel|galaxy|ios|mobile/i.test(d.deviceName || '') || d.deviceId.startsWith('mobile-');
+      newNodes.push({
+        id: idx + 1,
+        name: d.deviceName || 'Desktop Node',
+        type: isPhone ? 'mobile' : 'desktop',
+        icon: isPhone ? 'MOB' : 'DESK',
+        x: Math.max(0.16, Math.min(0.84, x)),
+        y: Math.max(0.18, Math.min(0.82, y)),
+        isLocal: false,
+        online: isOnline,
+        rejected: isRejected,
+        rejectReason: d.rejectReason || (relayConnected ? 'Peer offline' : 'Relay offline'),
+        latencyMs: isOnline ? d.latencyMs : null,
+        lastSeenAt: d.lastSeenAt || null,
+        color: isOnline ? '#10b981' : (isRejected ? '#991b1b' : '#334155'),
+        deviceId: d.deviceId
+      });
+    });
+
+    nodesRef.current = newNodes;
+    setSelectedNode((prev: any) => {
+      if (!prev) return null;
+      return newNodes.find(n => n.deviceId === prev.deviceId) || null;
+    });
+  }, [meshPeers, relayConnected]);
+
+  const addPacket = (fromIdx: number, toIdx: number, type: string, payload: any = {}) => {
     const from = nodesRef.current[fromIdx];
     const to = nodesRef.current[toIdx];
     if (!from || !to) return;
+    const isRejected = type === 'rejected';
     packetsRef.current.push({
-      from, to,
+      from,
+      to,
       progress: 0,
-      speed: 0.02,
-      type, payload,
+      stopAt: isRejected ? 0.62 : 1.0,
+      speed: isRejected ? 0.028 : 0.024,
+      type,
+      payload,
       size: type === 'extension-grant' ? 6 : 4,
-      color: type === 'extension-grant' ? '#10b981' : (type === 'ping' ? '#0ea5e9' : '#f59e0b'),
+      color: isRejected
+        ? '#dc2626'
+        : (type === 'extension-grant' || type === 'ack'
+          ? '#10b981'
+          : (type === 'ping' || type === 'pong' ? '#0ea5e9' : '#f59e0b')),
       tail: []
     });
   };
 
+  useEffect(() => {
+    if (!lastMeshEvent) return;
+    const targetIdx = nodesRef.current.findIndex(n => !n.isLocal && n.deviceId === lastMeshEvent.peerId);
+    if (targetIdx <= 0) return;
+    if (lastMeshEvent.type === 'ping-ok') {
+      addPacket(targetIdx, 0, 'pong', { latencyMs: lastMeshEvent.latencyMs });
+    } else if (lastMeshEvent.type === 'rejected') {
+      addPacket(0, targetIdx, 'rejected', { reason: lastMeshEvent.reason });
+    } else if (lastMeshEvent.type === 'sync') {
+      addPacket(0, targetIdx, 'sync', {});
+    } else if (lastMeshEvent.type === 'grant') {
+      addPacket(0, targetIdx, 'extension-grant', {});
+    } else if (lastMeshEvent.type === 'ack') {
+      addPacket(targetIdx, 0, 'ack', {});
+    }
+  }, [lastMeshEvent]);
+
   const handleBeam = (dur = '1week') => {
     const peers = nodesRef.current.filter(n => !n.isLocal);
     if (!peers.length) {
-      showToast('No peer devices connected');
+      showToast('No paired peer devices yet');
       return;
     }
     const target = selectedNode && !selectedNode.isLocal ? selectedNode : peers[0];
-    const targetIdx = nodesRef.current.indexOf(target);
-    const durLabel = dur === '1week' ? '+7 Days' : '+30 Days';
-    showToast(`Safe period extension sent to "${target.name}" (${durLabel})`);
-    addPacket(0, targetIdx, 'extension-grant', { dur, durLabel, targetName: target.name });
-    if (target.deviceId && target.deviceId !== 'peer-mac' && target.deviceId !== 'peer-linux') {
-      onExtendPeer(target.deviceId, dur);
-    }
+    onExtendPeer(target.deviceId, dur);
   };
 
-  const handlePing = () => {
-    showToast('Discovery ping broadcasted to all mesh peers');
-    for (let i = 1; i < nodesRef.current.length; i++) {
-      setTimeout(() => addPacket(0, i, 'ping', {}), i * 120);
+  const handlePing = async () => {
+    const peers = nodesRef.current.filter(n => !n.isLocal);
+    if (!peers.length) {
+      showToast('No paired peers to ping yet');
+      return;
     }
+    for (let i = 1; i < nodesRef.current.length; i++) {
+      setTimeout(() => addPacket(0, i, 'ping', {}), i * 80);
+    }
+    await onPingPeers();
   };
 
-  const handleSync = () => {
-    showToast('Syncing credentials with mesh peers...');
-    for (let i = 1; i < nodesRef.current.length; i++) {
-      setTimeout(() => addPacket(0, i, 'sync', {}), i * 140);
+  const handleSync = async () => {
+    const peers = nodesRef.current.filter(n => !n.isLocal);
+    if (!peers.length) {
+      showToast('No paired peers to sync with');
+      return;
     }
+    await onSyncMesh();
   };
 
   useEffect(() => {
@@ -307,10 +412,11 @@ function MobileMeshVisualizer({
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
       const dpr = window.devicePixelRatio || 1;
-      canvas.width = rect.width * dpr;
-      canvas.height = rect.height * dpr;
-      ctx.scale(dpr, dpr);
+      canvas.width = Math.round(rect.width * dpr);
+      canvas.height = Math.round(rect.height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
     window.addEventListener('resize', resize);
@@ -320,7 +426,13 @@ function MobileMeshVisualizer({
       const rect = canvas.getBoundingClientRect();
       const W = rect.width;
       const H = rect.height;
+      if (W <= 0 || H <= 0) {
+        animId = requestAnimationFrame(render);
+        return;
+      }
 
+      const dpr = window.devicePixelRatio || 1;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
 
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
@@ -348,22 +460,33 @@ function MobileMeshVisualizer({
         const px = p.x * W;
         const py = p.y * H;
 
-        ctx.beginPath();
-        ctx.moveTo(lx, ly);
-        ctx.lineTo(px, py);
-        ctx.strokeStyle = 'rgba(16, 185, 129, 0.16)';
-        ctx.lineWidth = 2;
-        ctx.stroke();
+        if (p.online) {
+          ctx.beginPath();
+          ctx.moveTo(lx, ly);
+          ctx.lineTo(px, py);
+          ctx.strokeStyle = 'rgba(16, 185, 129, 0.26)';
+          ctx.lineWidth = 2;
+          ctx.stroke();
 
-        ctx.beginPath();
-        ctx.setLineDash([5, 10]);
-        ctx.lineDashOffset = -frame * 0.45;
-        ctx.moveTo(lx, ly);
-        ctx.lineTo(px, py);
-        ctx.strokeStyle = 'rgba(14, 165, 233, 0.35)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.setLineDash([5, 10]);
+          ctx.lineDashOffset = -frame * 0.45;
+          ctx.moveTo(lx, ly);
+          ctx.lineTo(px, py);
+          ctx.strokeStyle = 'rgba(14, 165, 233, 0.4)';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else {
+          ctx.beginPath();
+          ctx.setLineDash([4, 8]);
+          ctx.moveTo(lx, ly);
+          ctx.lineTo(px, py);
+          ctx.strokeStyle = p.rejected ? 'rgba(153, 27, 27, 0.45)' : 'rgba(71, 85, 105, 0.24)';
+          ctx.lineWidth = 1.25;
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
       }
 
       const ripples = ripplesRef.current;
@@ -384,6 +507,26 @@ function MobileMeshVisualizer({
         ctx.globalAlpha = 1.0;
       }
 
+      const marks = rejectMarksRef.current;
+      for (let i = marks.length - 1; i >= 0; i--) {
+        const m = marks[i];
+        m.alpha -= 0.015;
+        if (m.alpha <= 0) {
+          marks.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, m.alpha);
+        ctx.strokeStyle = '#dc2626';
+        ctx.lineWidth = 2.5;
+        const s = 6;
+        ctx.beginPath();
+        ctx.moveTo(m.x - s, m.y - s); ctx.lineTo(m.x + s, m.y + s);
+        ctx.moveTo(m.x + s, m.y - s); ctx.lineTo(m.x - s, m.y + s);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       const packets = packetsRef.current;
       for (let i = packets.length - 1; i >= 0; i--) {
         const p = packets[i];
@@ -394,8 +537,9 @@ function MobileMeshVisualizer({
         const x2 = p.to.x * W;
         const y2 = p.to.y * H;
 
-        const curX = x1 + (x2 - x1) * p.progress;
-        const curY = y1 + (y2 - y1) * p.progress;
+        const capped = Math.min(p.progress, p.stopAt);
+        const curX = x1 + (x2 - x1) * capped;
+        const curY = y1 + (y2 - y1) * capped;
 
         p.tail.push({ x: curX, y: curY });
         if (p.tail.length > 10) p.tail.shift();
@@ -405,7 +549,7 @@ function MobileMeshVisualizer({
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, p.size * (t / p.tail.length), 0, Math.PI * 2);
           ctx.fillStyle = p.color;
-          ctx.globalAlpha = (t / p.tail.length) * 0.7;
+          ctx.globalAlpha = (t / p.tail.length) * 0.65;
           ctx.fill();
         }
         ctx.globalAlpha = 1.0;
@@ -414,15 +558,16 @@ function MobileMeshVisualizer({
         ctx.arc(curX, curY, p.size, 0, Math.PI * 2);
         ctx.fillStyle = p.color;
         ctx.shadowColor = p.color;
-        ctx.shadowBlur = 12;
+        ctx.shadowBlur = p.type === 'rejected' ? 8 : 12;
         ctx.fill();
         ctx.shadowBlur = 0;
 
-        if (p.progress >= 1.0) {
-          ripples.push({ x: x2, y: y2, radius: 5, alpha: 0.9, color: p.color });
-          if (p.type === 'extension-grant') {
-            showToast(`✓ Safe Period extended for "${p.to.name}" (${p.payload.durLabel})!`);
-            packets.push({ from: p.to, to: p.from, progress: 0, speed: 0.025, type: 'ack', size: 4, color: '#34d399', tail: [] });
+        if (p.progress >= p.stopAt) {
+          if (p.type === 'rejected') {
+            ripples.push({ x: curX, y: curY, radius: 5, alpha: 0.9, color: '#991b1b' });
+            marks.push({ x: curX, y: curY, alpha: 1.0 });
+          } else {
+            ripples.push({ x: x2, y: y2, radius: 5, alpha: 0.9, color: p.color });
           }
           packets.splice(i, 1);
         }
@@ -431,9 +576,10 @@ function MobileMeshVisualizer({
       for (const node of nodes) {
         const nx = node.x * W;
         const ny = node.y * H;
-        const isSel = selectedNode?.id === node.id;
+        const isSel = selectedNode?.deviceId === node.deviceId;
+        const isDark = !node.isLocal && !node.online;
 
-        if (node.isLocal) {
+        if (node.isLocal && node.online) {
           const pulse = Math.sin(frame * 0.05) * 4;
           ctx.beginPath();
           ctx.arc(nx, ny, 26 + pulse, 0, Math.PI * 2);
@@ -444,31 +590,78 @@ function MobileMeshVisualizer({
         if (isSel) {
           ctx.beginPath();
           ctx.arc(nx, ny, 24, 0, Math.PI * 2);
-          ctx.strokeStyle = node.color;
+          ctx.strokeStyle = isDark ? (node.rejected ? '#dc2626' : '#64748b') : node.color;
           ctx.lineWidth = 2;
           ctx.stroke();
         }
 
         ctx.beginPath();
         ctx.arc(nx, ny, 18, 0, Math.PI * 2);
-        ctx.fillStyle = '#0f172a';
-        ctx.shadowColor = node.color;
-        ctx.shadowBlur = node.isLocal ? 14 : 6;
+        if (isDark) {
+          ctx.fillStyle = node.rejected ? '#0d0608' : '#06080d';
+          ctx.shadowBlur = 0;
+        } else {
+          ctx.fillStyle = '#0f172a';
+          ctx.shadowColor = node.color;
+          ctx.shadowBlur = node.isLocal ? 14 : 8;
+        }
         ctx.fill();
         ctx.shadowBlur = 0;
 
-        ctx.strokeStyle = node.color;
+        ctx.strokeStyle = isDark ? (node.rejected ? '#7f1d1d' : '#1e293b') : node.color;
         ctx.lineWidth = node.isLocal ? 2 : 1.5;
         ctx.stroke();
 
-        ctx.font = '14px sans-serif';
+        ctx.save();
+        ctx.globalAlpha = isDark ? 0.35 : 1.0;
+        ctx.font = 'bold 9px monospace';
+        ctx.fillStyle = isDark ? '#94a3b8' : '#ffffff';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(node.icon, nx, ny);
+        ctx.restore();
+
+        if (isDark && node.rejected) {
+          ctx.beginPath();
+          ctx.arc(nx + 13, ny - 13, 6.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#450a0a';
+          ctx.fill();
+          ctx.strokeStyle = '#dc2626';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          ctx.font = 'bold 8px sans-serif';
+          ctx.fillStyle = '#f87171';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('✕', nx + 13, ny - 12.5);
+        }
 
         ctx.font = '10px -apple-system, sans-serif';
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = isDark ? 'rgba(148, 163, 184, 0.5)' : '#ffffff';
+        ctx.textAlign = 'center';
         ctx.fillText(node.name, nx, ny + 28);
+
+        ctx.font = '8.5px monospace';
+        if (node.isLocal) {
+          ctx.fillStyle = node.online ? '#10b981' : '#64748b';
+          ctx.fillText(node.online ? '● ONLINE' : '○ OFFLINE', nx, ny + 39);
+        } else if (node.online) {
+          ctx.fillStyle = '#10b981';
+          ctx.fillText(typeof node.latencyMs === 'number' ? `● ${node.latencyMs}ms` : '● ONLINE', nx, ny + 39);
+        } else if (node.rejected) {
+          ctx.fillStyle = '#dc2626';
+          ctx.fillText('✕ UNREACHABLE', nx, ny + 39);
+        } else {
+          ctx.fillStyle = '#475569';
+          ctx.fillText('○ OFFLINE', nx, ny + 39);
+        }
+      }
+
+      if (nodes.length === 1) {
+        ctx.font = '10px -apple-system, sans-serif';
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
+        ctx.textAlign = 'center';
+        ctx.fillText('No peers linked yet — connect to relay to discover peers', W / 2, H - 16);
       }
 
       animId = requestAnimationFrame(render);
@@ -479,7 +672,7 @@ function MobileMeshVisualizer({
       window.removeEventListener('resize', resize);
       cancelAnimationFrame(animId);
     };
-  }, [selectedNode, showToast]);
+  }, [selectedNode]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -500,12 +693,21 @@ function MobileMeshVisualizer({
     setSelectedNode(found);
   };
 
+  const onlineCount = meshPeers.filter(p => p.online && relayConnected).length;
+
   return (
     <Card style={{ marginBottom: '1rem', padding: 0, overflow: 'hidden' }}>
       <div className="nv-mesh-toolbar" style={{ padding: '0.65rem 0.85rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-          <span className="nv-pulse-dot" />
-          <span style={{ fontWeight: 600, fontSize: '0.85rem', color: '#fff' }}>Mesh Neural Topology</span>
+          <span
+            className="nv-pulse-dot"
+            style={{
+              background: relayConnected && onlineCount > 0 ? '#10b981' : (relayConnected ? '#f59e0b' : '#475569')
+            }}
+          />
+          <span style={{ fontWeight: 600, fontSize: '0.85rem', color: '#fff' }}>
+            Mesh Topology ({onlineCount}/{meshPeers.length})
+          </span>
         </div>
         <div style={{ display: 'flex', gap: '0.35rem' }}>
           <button className="nv-btn nv-btn-sm" onClick={() => handleBeam('1week')} style={{ fontSize: '0.72rem', padding: '0.25rem 0.5rem' }}>
@@ -526,27 +728,32 @@ function MobileMeshVisualizer({
         {selectedNode && (
           <div style={{
             position: 'absolute', bottom: '8px', left: '8px', right: '8px',
-            background: 'rgba(15, 23, 42, 0.95)', border: '1px solid rgba(16, 185, 129, 0.3)',
+            background: selectedNode.online || selectedNode.isLocal ? 'rgba(15, 23, 42, 0.95)' : 'rgba(10, 8, 12, 0.96)',
+            border: `1px solid ${selectedNode.online || selectedNode.isLocal ? 'rgba(16, 185, 129, 0.3)' : (selectedNode.rejected ? 'rgba(185, 28, 28, 0.5)' : 'rgba(71, 85, 105, 0.4)')}`,
             borderRadius: 'var(--nv-radius-sm)', padding: '0.65rem 0.85rem',
             backdropFilter: 'blur(12px)', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.6)'
+            boxShadow: '0 4px 20px rgba(0,0,0,0.6)', gap: '0.5rem'
           }}>
-            <div>
-              <div style={{ fontWeight: 700, color: '#fff', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 700, color: selectedNode.online || selectedNode.isLocal ? '#fff' : '#94a3b8', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <span>{selectedNode.name}</span>
-                {selectedNode.isLocal && <span className="nv-badge success" style={{ fontSize: '0.6rem', marginLeft: '4px' }}>Local</span>}
+                {selectedNode.isLocal && <span className={`nv-badge ${selectedNode.online ? 'success' : ''}`} style={{ fontSize: '0.6rem', marginLeft: '4px' }}>Local</span>}
               </div>
-              <div style={{ fontSize: '0.65rem', color: 'var(--nv-muted)', fontFamily: 'var(--nv-font-mono)' }}>
-                {selectedNode.isLocal ? 'Active Core' : `● ${selectedNode.latency}ms • Direct WebRTC`}
+              <div style={{ fontSize: '0.65rem', color: selectedNode.online ? '#10b981' : (selectedNode.rejected ? '#f87171' : 'var(--nv-muted)'), fontFamily: 'var(--nv-font-mono)' }}>
+                {selectedNode.isLocal
+                  ? (selectedNode.online ? '● Relay Connected' : '○ Relay Offline')
+                  : (selectedNode.online
+                    ? (typeof selectedNode.latencyMs === 'number' ? `● ${selectedNode.latencyMs}ms • E2E Relay` : '● Online • E2E Relay')
+                    : (selectedNode.rejected ? `✕ Unreachable (${selectedNode.rejectReason || 'offline'})` : '○ Offline'))}
               </div>
             </div>
             {!selectedNode.isLocal && (
-              <div style={{ display: 'flex', gap: '0.35rem' }}>
-                <button className="nv-btn nv-btn-sm" onClick={() => handleBeam('1week')} style={{ fontSize: '0.68rem', padding: '0.25rem 0.45rem' }}>
-                  +1 Week
+              <div style={{ display: 'flex', gap: '0.3rem', flexShrink: 0 }}>
+                <button className="nv-btn nv-btn-ghost nv-btn-sm" onClick={() => onPingSinglePeer(selectedNode.deviceId)} style={{ fontSize: '0.66rem', padding: '0.22rem 0.4rem' }}>
+                  Ping
                 </button>
-                <button className="nv-btn nv-btn-ghost nv-btn-sm" onClick={() => handleBeam('1month')} style={{ fontSize: '0.68rem', padding: '0.25rem 0.45rem' }}>
-                  +1 Month
+                <button className="nv-btn nv-btn-sm" onClick={() => handleBeam('1week')} style={{ fontSize: '0.66rem', padding: '0.22rem 0.4rem' }}>
+                  +1W
                 </button>
               </div>
             )}
@@ -1588,10 +1795,6 @@ function App() {
   useEffect(() => {
     setVaultPage(1);
   }, [vaultSearch, vaultFilter, vaultCategory, vaultSort, vaultGroup]);
-
-  useEffect(() => {
-    setOtpPage(1);
-  }, [otpSearch]);
   const [quickFillView, setQuickFillView] = useState<QuickFillView>('vault');
   const [quickFillSearch, setQuickFillSearch] = useState('');
   const [quickFillStatus, setQuickFillStatus] = useState('Ready');
@@ -1627,6 +1830,9 @@ function App() {
   // OTP State
   const [otpItems, setOtpItems] = useState<{ service: string; code?: string; account?: string; digits?: number; period?: number }[]>([]);
   const [otpSearch, setOtpSearch] = useState('');
+  useEffect(() => {
+    setOtpPage(1);
+  }, [otpSearch]);
   const [showAddOtp, setShowAddOtp] = useState(false);
   const [showSpeedDial, setShowSpeedDial] = useState(false);
   const [editingOtpService, setEditingOtpService] = useState<string | null>(null);
@@ -1671,6 +1877,9 @@ function App() {
   const [generatedPairCode, setGeneratedPairCode] = useState<string | null>(null);
   const [incomingRequest, setIncomingRequest] = useState<{ from: string; deviceName: string } | null>(null);
   const [trustedDevices, setTrustedDevices] = useState<{ deviceId: string; deviceName?: string; pairedAt?: string }[]>([]);
+  const [meshPeers, setMeshPeers] = useState<MeshPeerStatus[]>([]);
+  const [relayConnected, setRelayConnected] = useState(false);
+  const [lastMeshEvent, setLastMeshEvent] = useState<{ id: number; type: 'ping-ok' | 'rejected' | 'sync' | 'grant' | 'ack' | 'offline'; peerId: string; latencyMs?: number | null; reason?: string } | null>(null);
   const [gridLog, setGridLog] = useState<string[]>([]);
 
   // Sync & Updates
@@ -1868,6 +2077,9 @@ function App() {
 
   async function loadDevices() {
     try {
+      const snapshot = getMeshStatusSnapshot();
+      setRelayConnected(snapshot.relayConnected);
+      setMeshPeers(snapshot.peers);
       const res = await (window as any).nexVault.getTrustedDevices();
       const list = res.devices || [];
       setTrustedDevices(list.map((d: any) => typeof d === 'string' ? { deviceId: d, deviceName: 'Paired Device' } : d));
@@ -2027,23 +2239,96 @@ function App() {
   }
 
   function onGrantPeerExtension(targetPeerId: string, duration: string = '1week') {
-    const res = grantPeerSecurityExtension(targetPeerId, duration);
+    const res: any = grantPeerSecurityExtension(targetPeerId, duration);
     if (res.success) {
+      setLastMeshEvent({ id: Date.now(), type: 'grant', peerId: targetPeerId });
       showToast(`Safe period extension (${duration}) sent to peer`);
       log(`Safe period extension (${duration}) sent to peer ${targetPeerId}`);
     } else {
-      showToast(res.error || 'Failed to send extension');
+      setLastMeshEvent({ id: Date.now(), type: 'rejected', peerId: targetPeerId, reason: res.error });
+      showToast(`✕ ${res.error || 'Peer unreachable'}`);
+      log(`✕ Extension grant rejected for ${targetPeerId}: ${res.error || 'Peer unreachable'}`);
+      loadDevices();
     }
   }
 
   function onRequestPeerToExtend(targetPeerId: string, duration: string = '1week') {
-    const res = requestPeerToExtend(targetPeerId, duration);
+    const res: any = requestPeerToExtend(targetPeerId, duration);
     if (res.success) {
       showToast('Extension prompt sent to peer');
       log(`Extension prompt sent to peer ${targetPeerId}`);
     } else {
-      showToast(res.error || 'Failed to prompt peer');
+      setLastMeshEvent({ id: Date.now(), type: 'rejected', peerId: targetPeerId, reason: res.error });
+      showToast(`✕ ${res.error || 'Peer unreachable'}`);
+      log(`✕ Extension prompt rejected for ${targetPeerId}: ${res.error || 'Peer unreachable'}`);
+      loadDevices();
     }
+  }
+
+  async function onPingSingleMobilePeer(peerId: string) {
+    const res: MeshPingResult = await pingMobilePeer(peerId);
+    if (res.reachable) {
+      setLastMeshEvent({ id: Date.now(), type: 'ping-ok', peerId, latencyMs: res.latencyMs });
+      showToast(`✓ Pong from "${res.deviceName || peerId}" (${res.latencyMs}ms)`);
+      log(`Ping OK: ${res.deviceName || peerId} (${res.latencyMs}ms)`);
+    } else {
+      setLastMeshEvent({ id: Date.now(), type: 'rejected', peerId, reason: res.reason });
+      showToast(`✕ Unreachable: ${res.reason || 'Peer offline'}`);
+      log(`✕ Ping REJECTED for ${peerId}: ${res.reason || 'Offline'}`);
+    }
+    loadDevices();
+  }
+
+  async function onPingAllMobilePeers() {
+    const { results } = await pingAllMobilePeers();
+    let ok = 0;
+    let fail = 0;
+    for (const r of results) {
+      if (r.reachable) {
+        ok++;
+        setLastMeshEvent({ id: Date.now() + Math.random(), type: 'ping-ok', peerId: r.peerId, latencyMs: r.latencyMs });
+        log(`Ping OK: ${r.deviceName || r.peerId} (${r.latencyMs}ms)`);
+      } else {
+        fail++;
+        setLastMeshEvent({ id: Date.now() + Math.random(), type: 'rejected', peerId: r.peerId, reason: r.reason });
+        log(`✕ Ping REJECTED: ${r.peerId} — ${r.reason || 'Offline'}`);
+      }
+    }
+    if (ok > 0 && fail === 0) {
+      showToast(`✓ ${ok} peer(s) reachable`);
+    } else if (ok > 0 && fail > 0) {
+      showToast(`${ok} online · ${fail} unreachable`);
+    } else if (fail > 0) {
+      showToast(`✕ All ${fail} peer(s) unreachable / offline`);
+    }
+    loadDevices();
+  }
+
+  async function onSyncMeshMobile() {
+    const res = await (window as any).nexVault.syncWithPeers();
+    const synced: string[] = res?.syncedPeers || [];
+    const unreachable: string[] = res?.unreachablePeers || [];
+    for (const pid of synced) {
+      setLastMeshEvent({ id: Date.now() + Math.random(), type: 'sync', peerId: pid });
+    }
+    for (const pid of unreachable) {
+      setLastMeshEvent({
+        id: Date.now() + Math.random(),
+        type: 'rejected',
+        peerId: pid,
+        reason: res?.relayConnected ? 'Peer offline / removed' : 'Relay disconnected'
+      });
+    }
+    if (synced.length > 0) {
+      showToast(`Synced vault with ${synced.length} online peer(s)`);
+      log(`Synchronized vault with ${synced.length} online peer(s).`);
+    } else {
+      showToast('✕ Sync failed: no paired peers are online');
+      log('✕ Sync skipped: no paired peers are online.');
+    }
+    await refreshVault(false);
+    await refreshOTPs(false);
+    await loadDevices();
   }
 
   function onCheckInNow() {
@@ -2170,7 +2455,38 @@ function App() {
       }
       const r = await (window as any).nexVault.startNexGrid({ relayUrl }, {
         onLog: (msg: string) => log(msg),
-        onStatusChange: (s: any) => setGridStatus(s),
+        onStatusChange: (s: any) => {
+          setGridStatus(s);
+          setRelayConnected(s === 'connected' || s === 'paired');
+        },
+        onPeersUpdated: (snapshot: any) => {
+          setRelayConnected(Boolean(snapshot?.relayConnected));
+          setMeshPeers(Array.isArray(snapshot?.peers) ? snapshot.peers : []);
+        },
+        onPeerDiscovered: () => {
+          loadDevices();
+        },
+        onPeerLeft: (leftId: string) => {
+          setLastMeshEvent({ id: Date.now(), type: 'offline', peerId: leftId });
+          showToast('Peer went offline');
+          loadDevices();
+        },
+        onPeerUnreachable: (info: any) => {
+          setLastMeshEvent({ id: Date.now(), type: 'rejected', peerId: info.peerId, reason: info.reason });
+          loadDevices();
+        },
+        onIncomingPairRequest: (req: any) => {
+          log(`🔔 Incoming pairing request from ${req.deviceName || req.from}`);
+          setIncomingRequest({ from: req.from, deviceName: req.deviceName || 'Mesh Peer' });
+        },
+        onPairApproved: (peer: any) => {
+          log(`✅ Device paired & verified: "${peer.deviceName}" (${peer.deviceId})`);
+          setGridStatus('paired');
+          loadDevices();
+          refreshVault(false);
+          refreshOTPs(false);
+          showToast(`Device paired: ${peer.deviceName || peer.deviceId}`);
+        },
         onVaultSynced: () => {
           refreshVault(false);
           refreshOTPs(false);
@@ -2200,7 +2516,10 @@ function App() {
           showToast(`⚡ Safe period extended by "${grant.granterDeviceName}" until ${new Date(grant.newDeadline).toLocaleDateString()}!`);
           log(`⚡ Safe period extended by "${grant.granterDeviceName}" until ${grant.newDeadline}!`);
         },
-        onExtensionGrantAcknowledged: (_ack: any) => {
+        onExtensionGrantAcknowledged: (ack: any) => {
+          if (ack?.from) {
+            setLastMeshEvent({ id: Date.now(), type: 'ack', peerId: ack.from });
+          }
           showToast(`✓ Peer confirmed extension applied!`);
           log(`✓ Peer confirmed extension applied!`);
         },
@@ -2211,36 +2530,15 @@ function App() {
         }
       });
       if (r.success) {
-        setGridStatus('connected');
+        setGridStatus(prev => (prev === 'paired' ? 'paired' : 'connected'));
+        setRelayConnected(true);
         log('NexGrid connected to relay.');
         loadDevices();
-        if ((window as any).nexVault.onIncomingPairRequest) {
-          (window as any).nexVault.onIncomingPairRequest(({ peerId, deviceName }: any) => {
-            log(`🔔 Incoming pairing request from ${deviceName || peerId}`);
-            setIncomingRequest({ from: peerId, deviceName: deviceName || 'Mesh Peer' });
-          });
-        }
-        if ((window as any).nexVault.onPeerPaired) {
-          (window as any).nexVault.onPeerPaired(({ peerId, deviceName }: any) => {
-            log(`✅ Device paired & verified: "${deviceName}" (${peerId})`);
-            setGridStatus('paired');
-            loadDevices();
-            refreshVault(false);
-            refreshOTPs(false);
-            showToast(`Device paired: ${deviceName || peerId}`);
-          });
-        }
-        if ((window as any).nexVault.onVaultUpdated) {
-          (window as any).nexVault.onVaultUpdated(() => {
-            log('🔄 Vault updated from network sync!');
-            refreshVault(false);
-            refreshOTPs(false);
-            showToast('Vault refreshed from sync');
-          });
-        }
       } else {
         setGridStatus('disconnected');
+        setRelayConnected(false);
         log('Connection notice: ' + r.error);
+        loadDevices();
       }
     } catch (e: any) {
       setGridStatus('disconnected');
@@ -3507,10 +3805,15 @@ function App() {
               {/* PAGE 3: NEXGRID */}
               {activeTab === 'grid' && (
                 <div>
-                  {/* Neural Mesh Topology & Motion Design Visualizer */}
+                  {/* Real Truth-Based Mesh Topology Visualizer */}
                   <MobileMeshVisualizer
-                    trustedDevices={trustedDevices}
+                    meshPeers={meshPeers}
+                    relayConnected={relayConnected}
+                    lastMeshEvent={lastMeshEvent}
                     onExtendPeer={onGrantPeerExtension}
+                    onSyncMesh={onSyncMeshMobile}
+                    onPingPeers={onPingAllMobilePeers}
+                    onPingSinglePeer={onPingSingleMobilePeer}
                     showToast={showToast}
                   />
 
@@ -3602,12 +3905,19 @@ function App() {
                       <button className="nv-btn nv-btn-ghost nv-btn-sm" onClick={loadDevices}>Reload</button>
                     </div>
 
-                    {trustedDevices.length === 0 ? (
+                    {meshPeers.length === 0 ? (
                       <div className="nv-empty" style={{ padding: '0.75rem', fontSize: '0.75rem' }}>
-                        No paired devices yet. Devices will auto-reconnect once paired.
+                        No paired devices yet. Devices will appear here once linked.
                       </div>
                     ) : (
-                      trustedDevices.map(d => (
+                      meshPeers.map(d => {
+                        const isOnline = Boolean(d.online && relayConnected);
+                        const isRejected = !isOnline && Boolean(d.rejected);
+                        const dotColor = isOnline ? '#10b981' : (isRejected ? '#dc2626' : '#475569');
+                        const statusText = isOnline
+                          ? (typeof d.latencyMs === 'number' ? `Online · ${d.latencyMs}ms` : 'Online')
+                          : (isRejected ? 'Unreachable' : 'Offline');
+                        return (
                         <div
                           key={d.deviceId}
                           style={{
@@ -3615,23 +3925,44 @@ function App() {
                             alignItems: 'center',
                             justifyContent: 'space-between',
                             padding: '0.65rem 0.75rem',
-                            background: 'var(--nv-bg-2)',
-                            border: '1px solid var(--nv-border)',
+                            background: isOnline ? 'var(--nv-bg-2)' : '#070a10',
+                            border: `1px solid ${isRejected ? 'rgba(153, 27, 27, 0.5)' : 'var(--nv-border)'}`,
                             borderRadius: 'var(--nv-radius-sm)',
                             marginBottom: '0.45rem',
                             fontSize: '0.75rem',
                             flexWrap: 'wrap',
-                            gap: '0.5rem'
+                            gap: '0.5rem',
+                            opacity: isOnline ? 1 : 0.7
                           }}
                         >
                           <div>
-                            <div style={{ fontWeight: 600, color: '#fff', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <span className="nv-pulse-dot" style={{ width: '6px', height: '6px' }} />
+                            <div style={{ fontWeight: 600, color: isOnline ? '#fff' : '#94a3b8', display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                              <span style={{ display: 'inline-block', width: '7px', height: '7px', borderRadius: '50%', background: dotColor, boxShadow: isOnline ? '0 0 8px #10b981' : 'none' }} />
                               <span>{d.deviceName || 'Desktop Node'}</span>
+                              <span
+                                className="nv-badge"
+                                style={{
+                                  fontSize: '0.6rem',
+                                  padding: '1px 6px',
+                                  background: isOnline ? 'rgba(16, 185, 129, 0.14)' : (isRejected ? 'rgba(127, 29, 29, 0.25)' : 'rgba(30, 41, 59, 0.6)'),
+                                  color: isOnline ? '#10b981' : (isRejected ? '#f87171' : '#64748b'),
+                                  borderColor: isOnline ? 'rgba(16, 185, 129, 0.35)' : (isRejected ? 'rgba(185, 28, 28, 0.45)' : 'rgba(71, 85, 105, 0.35)')
+                                }}
+                              >
+                                {statusText}
+                              </span>
                             </div>
                             <div style={{ fontSize: '0.65rem', color: 'var(--nv-muted)', fontFamily: 'var(--nv-font-mono)' }}>{d.deviceId}</div>
                           </div>
                           <div style={{ display: 'flex', gap: '0.25rem', alignItems: 'center' }}>
+                            <button
+                              className="nv-btn nv-btn-ghost nv-btn-sm"
+                              style={{ fontSize: '0.65rem', padding: '0.2rem 0.45rem' }}
+                              onClick={() => onPingSingleMobilePeer(d.deviceId)}
+                              title="Send real reachability ping"
+                            >
+                              Ping
+                            </button>
                             <button
                               className="nv-btn nv-btn-sm"
                               style={{ fontSize: '0.65rem', padding: '0.2rem 0.45rem' }}
@@ -3665,7 +3996,8 @@ function App() {
                             </button>
                           </div>
                         </div>
-                      ))
+                        );
+                      })
                     )}
                   </Card>
 
@@ -4480,7 +4812,11 @@ function App() {
 
 const rootEl = document.getElementById('root');
 if (rootEl) {
-  createRoot(rootEl).render(<App />);
+  createRoot(rootEl).render(
+    <MobileErrorBoundary>
+      <App />
+    </MobileErrorBoundary>
+  );
 }
 
 export default App;

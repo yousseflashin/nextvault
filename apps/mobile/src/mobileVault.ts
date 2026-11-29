@@ -142,11 +142,44 @@ export interface PeerExtensionRequest {
   requestedAt: string;
 }
 
+export interface MeshPeerStatus {
+  deviceId: string;
+  deviceName: string;
+  publicKey?: string;
+  pairedAt?: string;
+  lastSeenAt?: string | null;
+  online: boolean;
+  rejected: boolean;
+  rejectReason?: string | null;
+  latencyMs: number | null;
+  channel: string;
+}
+
+export interface MeshPingResult {
+  peerId: string;
+  reachable: boolean;
+  rejected: boolean;
+  latencyMs: number | null;
+  reason?: string;
+  deviceName?: string;
+}
+
+export interface MeshStatusSnapshot {
+  relayConnected: boolean;
+  relayUrl: string;
+  localDeviceId: string;
+  peers: MeshPeerStatus[];
+}
+
 export interface GridCallbacks {
   onLog?: (msg: string) => void;
   onStatusChange?: (status: 'disconnected' | 'connecting' | 'connected' | 'paired') => void;
   onPeerDiscovered?: (peer: { deviceId: string; publicKey: string; deviceName: string }) => void;
-  onPairApproved?: (peer: { deviceId: string; deviceName: string }) => void;
+  onPeerLeft?: (deviceId: string) => void;
+  onPeerUnreachable?: (info: { peerId: string; refId?: string | null; reason: string }) => void;
+  onPingResult?: (result: MeshPingResult) => void;
+  onPeersUpdated?: (snapshot: MeshStatusSnapshot) => void;
+  onPairApproved?: (peer: { deviceId: string; deviceName: string; publicKey?: string }) => void;
   onIncomingPairRequest?: (request: { from: string; deviceName: string; publicKey: string; code?: string }) => void;
   onVaultSynced?: (count: number) => void;
   onIncomingExtensionRequest?: (request: PeerExtensionRequest) => void;
@@ -159,11 +192,116 @@ export interface GridCallbacks {
 
 const STORAGE_KEY = 'nexvault_mobile_vault_v3';
 let activeSocket: WebSocket | null = null;
+let connectedRelayUrl: string | null = null;
 let currentCallbacks: GridCallbacks | null = null;
 const remotePeerKeys = new Map<string, string>();
+const onlinePeers = new Map<string, { deviceId: string; publicKey?: string; deviceName?: string; lastSeenAt: number }>();
+const peerLatencies = new Map<string, { latencyMs: number | null; reachable: boolean; lastSeenAt: number; rejectReason: string | null }>();
+const pendingPings = new Map<string, { peerId: string; sentAt: number; timer: ReturnType<typeof setTimeout>; resolve: (r: MeshPingResult) => void }>();
 const pendingIncomingRequests = new Map<string, { from: string; deviceName: string; publicKey: string; code?: string }>();
 let activeMobilePairingCode: { code: string; expiresAt: number } | null = null;
 let isManuallyStopped = false;
+
+function isRelayOpen(): boolean {
+  return Boolean(activeSocket && activeSocket.readyState === WebSocket.OPEN);
+}
+
+function resolvePendingPing(pingId: string, result: MeshPingResult) {
+  const pending = pendingPings.get(pingId);
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  pendingPings.delete(pingId);
+  currentCallbacks?.onPingResult?.(result);
+  pending.resolve(result);
+  emitMeshPeersUpdate();
+}
+
+function failPendingPingsForPeer(peerId: string, reason: string) {
+  for (const [pingId, pending] of [...pendingPings.entries()]) {
+    if (pending.peerId === peerId) {
+      resolvePendingPing(pingId, {
+        peerId,
+        reachable: false,
+        rejected: true,
+        latencyMs: null,
+        reason
+      });
+    }
+  }
+}
+
+function failAllPendingPings(reason: string) {
+  for (const [pingId, pending] of [...pendingPings.entries()]) {
+    resolvePendingPing(pingId, {
+      peerId: pending.peerId,
+      reachable: false,
+      rejected: true,
+      latencyMs: null,
+      reason
+    });
+  }
+}
+
+export function getMeshStatusSnapshot(): MeshStatusSnapshot {
+  const state = loadVault();
+  const relayConnected = isRelayOpen();
+  const localDeviceId = state?.devicePublicKey || '';
+  const peerMap = new Map<string, MeshPeerStatus>();
+
+  if (state && Array.isArray(state.trustedPeers)) {
+    for (const raw of state.trustedPeers) {
+      const dev: TrustedPeerInfo = typeof raw === 'string' ? { deviceId: raw, deviceName: 'Desktop Device' } : raw;
+      if (!dev?.deviceId || dev.deviceId === localDeviceId) continue;
+      const live = relayConnected ? onlinePeers.get(dev.deviceId) : undefined;
+      const lat = peerLatencies.get(dev.deviceId);
+      const online = Boolean(live);
+      const rejected = !online && Boolean(lat && lat.reachable === false && lat.rejectReason);
+      peerMap.set(dev.deviceId, {
+        deviceId: dev.deviceId,
+        deviceName: live?.deviceName || dev.deviceName || 'Desktop Device',
+        publicKey: live?.publicKey || dev.publicKey || '',
+        pairedAt: dev.pairedAt,
+        lastSeenAt: online ? new Date().toISOString() : (lat?.lastSeenAt ? new Date(lat.lastSeenAt).toISOString() : (dev.pairedAt || null)),
+        online,
+        rejected,
+        rejectReason: online ? null : (lat?.rejectReason || (relayConnected ? 'Peer offline' : 'Relay disconnected')),
+        latencyMs: online && typeof lat?.latencyMs === 'number' ? lat.latencyMs : null,
+        channel: online ? 'E2E Relay Tunnel' : 'Offline / Unreachable'
+      });
+    }
+  }
+
+  if (relayConnected) {
+    for (const [pid, live] of onlinePeers.entries()) {
+      if (!pid || pid === localDeviceId || peerMap.has(pid)) continue;
+      const lat = peerLatencies.get(pid);
+      peerMap.set(pid, {
+        deviceId: pid,
+        deviceName: live.deviceName || 'Mesh Peer',
+        publicKey: live.publicKey || '',
+        lastSeenAt: new Date(live.lastSeenAt).toISOString(),
+        online: true,
+        rejected: false,
+        rejectReason: null,
+        latencyMs: typeof lat?.latencyMs === 'number' ? lat.latencyMs : null,
+        channel: 'E2E Relay Tunnel'
+      });
+    }
+  }
+
+  return {
+    relayConnected,
+    relayUrl: connectedRelayUrl || state?.relayUrl || getSavedRelayUrl(),
+    localDeviceId,
+    peers: Array.from(peerMap.values())
+  };
+}
+
+function emitMeshPeersUpdate() {
+  try {
+    currentCallbacks?.onPeersUpdated?.(getMeshStatusSnapshot());
+  } catch {}
+}
 
 export function getDefaultRelayUrl(): string {
   if (typeof window === 'undefined') return 'ws://127.0.0.1:46123';
@@ -321,12 +459,16 @@ export function lockVault() {
   isManuallyStopped = true;
   try { activeSocket?.close(); } catch {}
   activeSocket = null;
+  connectedRelayUrl = null;
   remotePeerKeys.clear();
+  onlinePeers.clear();
+  failAllPendingPings('Vault locked');
   pendingIncomingRequests.clear();
   if (sessionKey) sessionKey.fill(0);
   sessionKey = null;
   sessionSalt = null;
   cachedState = null;
+  emitMeshPeersUpdate();
 }
 
 export function loadVault(): MobileVaultState | null {
@@ -495,7 +637,7 @@ export function requestPeerSecurityExtension(duration: string): { success: boole
 
   let sentCount = 0;
   if (activeSocket && activeSocket.readyState === WebSocket.OPEN && state) {
-    const peers = getKnownPeerIds(state);
+    const peers = Array.from(onlinePeers.keys()).filter(pid => pid !== state.devicePublicKey);
     for (const peerId of peers) {
       try {
         sendPeerMessage(peerId, payload, state, activeSocket);
@@ -557,7 +699,22 @@ export function respondToPeerSecurityExtension(peerId: string, requestId: string
 export function grantPeerSecurityExtension(targetPeerId: string, duration: string = '1week') {
   const state = loadVault();
   if (!state || !activeSocket || activeSocket.readyState !== WebSocket.OPEN) {
-    return { success: false, error: 'Mesh relay socket is not active' };
+    const reason = 'Relay is not connected';
+    if (targetPeerId) {
+      peerLatencies.set(targetPeerId, { latencyMs: null, reachable: false, lastSeenAt: Date.now(), rejectReason: reason });
+      currentCallbacks?.onPeerUnreachable?.({ peerId: targetPeerId, reason });
+      emitMeshPeersUpdate();
+    }
+    return { success: false, unreachable: true, error: reason };
+  }
+  if (!targetPeerId || !onlinePeers.has(targetPeerId)) {
+    const reason = 'Peer is offline or removed';
+    if (targetPeerId) {
+      peerLatencies.set(targetPeerId, { latencyMs: null, reachable: false, lastSeenAt: Date.now(), rejectReason: reason });
+      currentCallbacks?.onPeerUnreachable?.({ peerId: targetPeerId, reason });
+      emitMeshPeersUpdate();
+    }
+    return { success: false, unreachable: true, error: reason };
   }
 
   const durations: Record<string, number> = {
@@ -588,7 +745,22 @@ export function grantPeerSecurityExtension(targetPeerId: string, duration: strin
 export function requestPeerToExtend(targetPeerId: string, duration: string = '1week') {
   const state = loadVault();
   if (!state || !activeSocket || activeSocket.readyState !== WebSocket.OPEN) {
-    return { success: false, error: 'Mesh relay socket is not active' };
+    const reason = 'Relay is not connected';
+    if (targetPeerId) {
+      peerLatencies.set(targetPeerId, { latencyMs: null, reachable: false, lastSeenAt: Date.now(), rejectReason: reason });
+      currentCallbacks?.onPeerUnreachable?.({ peerId: targetPeerId, reason });
+      emitMeshPeersUpdate();
+    }
+    return { success: false, unreachable: true, error: reason };
+  }
+  if (!targetPeerId || !onlinePeers.has(targetPeerId)) {
+    const reason = 'Peer is offline or removed';
+    if (targetPeerId) {
+      peerLatencies.set(targetPeerId, { latencyMs: null, reachable: false, lastSeenAt: Date.now(), rejectReason: reason });
+      currentCallbacks?.onPeerUnreachable?.({ peerId: targetPeerId, reason });
+      emitMeshPeersUpdate();
+    }
+    return { success: false, unreachable: true, error: reason };
   }
 
   const promptPayload = {
@@ -856,6 +1028,156 @@ function handleExtensionGrant(
   }
 }
 
+function handleControlPingPong(from: string, msg: any, state: MobileVaultState, socket: WebSocket | null): boolean {
+  if (!msg || typeof msg !== 'object') return false;
+  if (msg.type === 'mesh-ping') {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      try {
+        socket.send(JSON.stringify({
+          type: 'signal',
+          to: from,
+          ...(msg.pingId ? { refId: msg.pingId } : {}),
+          payload: {
+            type: 'mesh-pong',
+            pingId: msg.pingId,
+            sentAt: msg.sentAt,
+            respondedAt: Date.now(),
+            fromDeviceId: state.devicePublicKey,
+            fromDeviceName: 'NextVault Mobile Mesh Node'
+          }
+        }));
+      } catch {}
+    }
+    return true;
+  }
+  if (msg.type === 'mesh-pong') {
+    const now = Date.now();
+    const pending = msg.pingId ? pendingPings.get(msg.pingId) : undefined;
+    const sentAt = pending?.sentAt || Number(msg.sentAt) || now;
+    const latencyMs = Math.max(1, now - sentAt);
+    const prevOnline = onlinePeers.get(from);
+    onlinePeers.set(from, {
+      deviceId: from,
+      publicKey: prevOnline?.publicKey || remotePeerKeys.get(from) || '',
+      deviceName: msg.fromDeviceName || prevOnline?.deviceName || 'Desktop Node',
+      lastSeenAt: now
+    });
+    peerLatencies.set(from, {
+      latencyMs,
+      reachable: true,
+      lastSeenAt: now,
+      rejectReason: null
+    });
+    const result: MeshPingResult = {
+      peerId: from,
+      reachable: true,
+      rejected: false,
+      latencyMs,
+      deviceName: msg.fromDeviceName || prevOnline?.deviceName
+    };
+    if (pending && msg.pingId) {
+      resolvePendingPing(msg.pingId, result);
+    } else {
+      currentCallbacks?.onPingResult?.(result);
+      emitMeshPeersUpdate();
+    }
+    return true;
+  }
+  return false;
+}
+
+export function pingMobilePeer(peerId: string, timeoutMs = 2500): Promise<MeshPingResult> {
+  const state = loadVault();
+  if (!peerId || !state) {
+    return Promise.resolve({ peerId: peerId || '', reachable: false, rejected: true, latencyMs: null, reason: 'Vault is locked' });
+  }
+  if (!activeSocket || activeSocket.readyState !== WebSocket.OPEN) {
+    const result: MeshPingResult = {
+      peerId,
+      reachable: false,
+      rejected: true,
+      latencyMs: null,
+      reason: 'Relay is not connected'
+    };
+    peerLatencies.set(peerId, { latencyMs: null, reachable: false, lastSeenAt: Date.now(), rejectReason: result.reason! });
+    currentCallbacks?.onPingResult?.(result);
+    emitMeshPeersUpdate();
+    return Promise.resolve(result);
+  }
+
+  const pingId = 'ping-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+  const sentAt = Date.now();
+
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      if (!pendingPings.has(pingId)) return;
+      const reason = 'No response from peer (timeout)';
+      onlinePeers.delete(peerId);
+      peerLatencies.set(peerId, { latencyMs: null, reachable: false, lastSeenAt: Date.now(), rejectReason: reason });
+      currentCallbacks?.onPeerUnreachable?.({ peerId, refId: pingId, reason });
+      resolvePendingPing(pingId, {
+        peerId,
+        reachable: false,
+        rejected: true,
+        latencyMs: null,
+        reason
+      });
+    }, timeoutMs);
+
+    pendingPings.set(pingId, { peerId, sentAt, timer, resolve });
+
+    try {
+      activeSocket!.send(JSON.stringify({
+        type: 'signal',
+        to: peerId,
+        refId: pingId,
+        payload: {
+          type: 'mesh-ping',
+          pingId,
+          sentAt,
+          fromDeviceId: state.devicePublicKey,
+          fromDeviceName: 'NextVault Mobile Mesh Node'
+        }
+      }));
+    } catch (err: any) {
+      resolvePendingPing(pingId, {
+        peerId,
+        reachable: false,
+        rejected: true,
+        latencyMs: null,
+        reason: err?.message || 'Failed to send ping'
+      });
+    }
+  });
+}
+
+export async function pingAllMobilePeers(timeoutMs = 2500): Promise<{ relayConnected: boolean; results: MeshPingResult[] }> {
+  const state = loadVault();
+  const relayConnected = isRelayOpen();
+  if (!state) return { relayConnected: false, results: [] };
+  const targets = new Set<string>();
+  for (const raw of (state.trustedPeers || [])) {
+    const pid = typeof raw === 'string' ? raw : raw?.deviceId;
+    if (pid && pid !== state.devicePublicKey) targets.add(pid);
+  }
+  for (const pid of onlinePeers.keys()) {
+    if (pid && pid !== state.devicePublicKey) targets.add(pid);
+  }
+  if (targets.size === 0) return { relayConnected, results: [] };
+  const results = await Promise.all(Array.from(targets).map(pid => pingMobilePeer(pid, timeoutMs)));
+  return { relayConnected, results };
+}
+
+function sendVaultSyncRequest(peerId: string, state: MobileVaultState, socket: WebSocket) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) return;
+  sendPeerMessage(peerId, {
+    type: 'vault-sync-request',
+    fromDeviceId: state.devicePublicKey,
+    fromDeviceName: 'NextVault Mobile Mesh Node',
+    publicKey: state.x25519PublicKey
+  }, state, socket);
+}
+
 function handleIncomingMobileSignal(from: string, payload: any, socketOrState: any, socketOrCallbacks?: any, maybeCallbacks?: any) {
   if (!payload || typeof payload !== 'object') return;
 
@@ -873,14 +1195,33 @@ function handleIncomingMobileSignal(from: string, payload: any, socketOrState: a
     callbacks = maybeCallbacks;
   }
 
+  // Record that we heard directly from this peer
+  if (from && from !== state.devicePublicKey && !onlinePeers.has(from)) {
+    onlinePeers.set(from, {
+      deviceId: from,
+      publicKey: remotePeerKeys.get(from) || '',
+      deviceName: 'Mesh Peer',
+      lastSeenAt: Date.now()
+    });
+    emitMeshPeersUpdate();
+  }
+
   // 1. Direct encrypted tunnel message
   if (payload.type === 'encrypted') {
     try {
       const mySecretKey = naclUtil.decodeBase64(state.x25519SecretKey);
       const decryptedStr = decryptBox(payload.payload, mySecretKey);
       const decrypted = JSON.parse(decryptedStr);
+      if (handleControlPingPong(from, decrypted, state, socket || activeSocket)) {
+        return;
+      }
       if (decrypted.type === 'vault-sync') {
         applyVaultSync(decrypted.vaultData, callbacks, from, socket || undefined);
+      } else if (decrypted.type === 'vault-sync-request' && (socket || activeSocket)) {
+        if (decrypted.publicKey) {
+          remotePeerKeys.set(from, decrypted.publicKey);
+        }
+        broadcastVaultToPeer(from, socket || activeSocket, false);
       } else if (decrypted.type === 'credential-deleted') {
         handleCredentialDeleted(decrypted);
       } else if (decrypted.type === 'extension-approval-request') {
@@ -910,6 +1251,11 @@ function handleIncomingMobileSignal(from: string, payload: any, socketOrState: a
       console.error('[MobileGrid] Error decrypting signal:', err);
       return;
     }
+  }
+
+  // Control-plane real ping/pong
+  if (handleControlPingPong(from, payload, state, socket || activeSocket)) {
+    return;
   }
 
   // 1b. Plain credential-deleted message
@@ -957,22 +1303,37 @@ function handleIncomingMobileSignal(from: string, payload: any, socketOrState: a
 
   // 2. Pairing approved by peer!
   if (payload.type === 'pair-approved') {
+    const devName = payload.fromDeviceName || payload.deviceName || from;
     addTrustedPeer({
       deviceId: from,
       publicKey: payload.publicKey,
-      deviceName: payload.fromDeviceName || payload.deviceName || from
+      deviceName: devName
     }, state);
     if (payload.publicKey) {
       remotePeerKeys.set(from, payload.publicKey);
     }
-    callbacks?.onLog?.(`✅ PAIRING APPROVED by "${payload.fromDeviceName || payload.deviceName || from}"!`);
+    onlinePeers.set(from, {
+      deviceId: from,
+      publicKey: payload.publicKey || remotePeerKeys.get(from) || '',
+      deviceName: devName,
+      lastSeenAt: Date.now()
+    });
+    peerLatencies.set(from, {
+      latencyMs: peerLatencies.get(from)?.latencyMs ?? null,
+      reachable: true,
+      lastSeenAt: Date.now(),
+      rejectReason: null
+    });
+    emitMeshPeersUpdate();
+    callbacks?.onLog?.(`✅ PAIRING APPROVED by "${devName}"!`);
     callbacks?.onStatusChange?.('paired');
-    callbacks?.onPairApproved?.({ deviceId: from, deviceName: payload.fromDeviceName || payload.deviceName || from });
+    callbacks?.onPairApproved?.({ deviceId: from, deviceName: devName, publicKey: payload.publicKey });
 
-    // Send our vault entries to the peer so both nodes are fully synced
-    callbacks?.onLog?.('Synchronizing initial vault with mesh peer...');
+    // Bidirectional sync: send our vault and request peer's vault
+    callbacks?.onLog?.('Synchronizing vault bidirectionally with mesh peer...');
     if (socket) {
       broadcastVaultToPeer(from, socket, false);
+      sendVaultSyncRequest(from, state, socket);
     }
     return;
   }
@@ -1150,46 +1511,56 @@ function applyVaultSync(vaultData: any, callbacks?: GridCallbacks, fromPeerId?: 
   }
 }
 
+function getOnlinePeerIds(state: MobileVaultState): string[] {
+  if (!isRelayOpen()) return [];
+  const ids: string[] = [];
+  for (const pid of onlinePeers.keys()) {
+    if (pid && pid !== state.devicePublicKey) ids.push(pid);
+  }
+  return ids;
+}
+
 function getActiveAndTrustedPeers(state: MobileVaultState): string[] {
   const ids = new Set<string>();
   if (state.trustedPeers) {
     for (const p of state.trustedPeers) {
       const pid = typeof p === 'string' ? p : p.deviceId;
-      if (pid) ids.add(pid);
+      if (pid && pid !== state.devicePublicKey) ids.add(pid);
     }
   }
-  for (const pid of remotePeerKeys.keys()) {
+  for (const pid of onlinePeers.keys()) {
     if (pid && pid !== state.devicePublicKey) ids.add(pid);
   }
   return Array.from(ids);
 }
 
-function sendPeerMessage(peerId: string, payload: any, state: MobileVaultState, socket: WebSocket) {
+function sendPeerMessage(peerId: string, payload: any, _state: MobileVaultState, socket: WebSocket, refId?: string) {
   if (peerId === '*') {
     try {
       socket.send(JSON.stringify({
         type: 'signal',
         to: '*',
+        ...(refId ? { refId } : {}),
         payload
       }));
     } catch {}
     return;
   }
 
-  // If recipient public key is registered, send encrypted tunnel envelope ONLY.
-  // Otherwise send plaintext relay signal ONLY. No duplicate signals!
-  const remotePubKey = remotePeerKeys.get(peerId);
+  // Prefer live peer X25519 key from relay room over potentially stale cached key
+  const remotePubKey = onlinePeers.get(peerId)?.publicKey || remotePeerKeys.get(peerId);
   if (remotePubKey) {
     try {
       const encrypted = encryptBox(JSON.stringify(payload), remotePubKey);
       socket.send(JSON.stringify({
         type: 'signal',
         to: peerId,
+        ...(refId ? { refId } : {}),
         payload: { type: 'encrypted', payload: encrypted }
       }));
       return;
     } catch (err) {
-      console.warn('[MobileGrid] Failed to encrypt message for peer, falling back to plaintext:', err);
+      console.warn('[MobileGrid] Failed to encrypt message for peer, falling back to control signal:', err);
     }
   }
 
@@ -1197,6 +1568,7 @@ function sendPeerMessage(peerId: string, payload: any, state: MobileVaultState, 
     socket.send(JSON.stringify({
       type: 'signal',
       to: peerId,
+      ...(refId ? { refId } : {}),
       payload
     }));
   } catch {}
@@ -1385,9 +1757,15 @@ export function initMobileVault() {
       const legacy = env ? null : readLegacyVault();
 
       if (env) {
-        await unlockEnvelope(password, env);
-        // Re-save so the envelope picks up any newer fields.
-        persistEncrypted(cachedState as MobileVaultState);
+        const unlockedState = await unlockEnvelope(password, env);
+        // Adopt verified bootstrap token updates (e.g. renewed expiry or re-linked desktop room)
+        if (tokenId && publicKey && signature) {
+          unlockedState.tokenId = tokenId;
+          unlockedState.publicKey = publicKey;
+          unlockedState.signature = signature;
+          if (expiresAt) unlockedState.expiresAt = expiresAt;
+        }
+        persistEncrypted(unlockedState);
       } else if (legacy) {
         // One-time migration of the old plaintext vault into the encrypted envelope.
         const check = await legacyDeriveKey(password, legacy.publicKey);
@@ -1433,11 +1811,6 @@ export function initMobileVault() {
       const state = loadVault();
       if (!state) throw new Error('Vault is locked or uninitialized');
 
-      if (activeSocket && activeSocket.readyState === WebSocket.OPEN) {
-        callbacks?.onLog?.('NexGrid is already running.');
-        return { success: true, peers: [] };
-      }
-
       const relayUrl = options?.relayUrl?.trim() || getSavedRelayUrl() || state.relayUrl || getDefaultRelayUrl();
       state.relayUrl = relayUrl;
       try {
@@ -1446,6 +1819,28 @@ export function initMobileVault() {
         }
       } catch {}
       saveVault(state);
+
+      if (activeSocket && activeSocket.readyState === WebSocket.OPEN) {
+        if (connectedRelayUrl === relayUrl) {
+          callbacks?.onLog?.('NexGrid is already connected to ' + relayUrl);
+          try {
+            activeSocket.send(JSON.stringify({ type: 'peer-discover', tokenId: state.tokenId }));
+          } catch {}
+          emitMeshPeersUpdate();
+          return { success: true, peers: Array.from(onlinePeers.values()) };
+        }
+        // Relay URL changed: close old socket cleanly before connecting to new URL
+        try {
+          const oldSock = activeSocket;
+          activeSocket = null;
+          connectedRelayUrl = null;
+          onlinePeers.clear();
+          oldSock.onclose = null;
+          oldSock.onerror = null;
+          oldSock.onmessage = null;
+          oldSock.close();
+        } catch {}
+      }
 
       callbacks?.onLog?.(`Connecting to relay: ${relayUrl}...`);
       callbacks?.onStatusChange?.('connecting');
@@ -1461,13 +1856,16 @@ export function initMobileVault() {
               resolved = true;
               callbacks?.onLog?.('Relay connection timed out. Check network or server URL.');
               callbacks?.onStatusChange?.('disconnected');
+              emitMeshPeersUpdate();
               resolve({ success: false, error: 'Connection timed out' });
             }
-          }, 6000);
+          }, 8000);
 
           socket.onopen = () => {
+            connectedRelayUrl = relayUrl;
             callbacks?.onLog?.('Connected to relay. Authenticating with account token...');
             callbacks?.onStatusChange?.('connected');
+            emitMeshPeersUpdate();
 
             const current = loadVault() || state;
             socket.send(JSON.stringify({
@@ -1490,25 +1888,46 @@ export function initMobileVault() {
 
               if (message.type === 'peer-list') {
                 clearTimeout(connTimeout);
+                const peers = message.peers || [];
+                const now = Date.now();
+                onlinePeers.clear();
+                for (const peer of peers) {
+                  if (!peer?.deviceId) continue;
+                  if (peer.publicKey) remotePeerKeys.set(peer.deviceId, peer.publicKey);
+                  onlinePeers.set(peer.deviceId, {
+                    deviceId: peer.deviceId,
+                    publicKey: peer.publicKey || '',
+                    deviceName: peer.deviceName || 'Desktop Node',
+                    lastSeenAt: now
+                  });
+                  const prevLat = peerLatencies.get(peer.deviceId);
+                  peerLatencies.set(peer.deviceId, {
+                    latencyMs: prevLat?.reachable ? prevLat.latencyMs : null,
+                    reachable: true,
+                    lastSeenAt: now,
+                    rejectReason: null
+                  });
+                }
+                emitMeshPeersUpdate();
+
                 if (!resolved) {
                   resolved = true;
-                  resolve({ success: true, peers: message.peers });
+                  resolve({ success: true, peers });
                 }
-                const peers = message.peers || [];
-                callbacks?.onLog?.(`📡 Discovered ${peers.length} peer(s) in network.`);
+                callbacks?.onLog?.(`📡 Discovered ${peers.length} live peer(s) in network.`);
 
                 for (const peer of peers) {
-                  if (peer.publicKey) remotePeerKeys.set(peer.deviceId, peer.publicKey);
                   callbacks?.onPeerDiscovered?.(peer);
 
                   const freshState = loadVault();
                   if (!freshState) continue;
 
                   if (isPeerTrusted(peer.deviceId, freshState)) {
-                    callbacks?.onLog?.(`✨ Reconnected with paired device: "${peer.deviceName || peer.deviceId}". Syncing...`);
+                    callbacks?.onLog?.(`✨ Connected with paired device: "${peer.deviceName || peer.deviceId}". Syncing bidirectionally...`);
                     callbacks?.onStatusChange?.('paired');
-                    callbacks?.onPairApproved?.({ deviceId: peer.deviceId, deviceName: peer.deviceName || peer.deviceId });
+                    callbacks?.onPairApproved?.({ deviceId: peer.deviceId, deviceName: peer.deviceName || peer.deviceId, publicKey: peer.publicKey });
                     broadcastVaultToPeer(peer.deviceId, socket, false);
+                    sendVaultSyncRequest(peer.deviceId, freshState, socket);
                   } else {
                     callbacks?.onLog?.(`Initiating automatic pairing with ${peer.deviceName || peer.deviceId}...`);
                     socket.send(JSON.stringify({
@@ -1527,17 +1946,33 @@ export function initMobileVault() {
                 }
               } else if (message.type === 'peer-joined') {
                 const peer = message.peer || { deviceId: message.deviceId, deviceName: message.deviceName, publicKey: message.publicKey };
-                if (peer.publicKey) remotePeerKeys.set(peer.deviceId, peer.publicKey);
+                if (peer?.deviceId) {
+                  if (peer.publicKey) remotePeerKeys.set(peer.deviceId, peer.publicKey);
+                  onlinePeers.set(peer.deviceId, {
+                    deviceId: peer.deviceId,
+                    publicKey: peer.publicKey || '',
+                    deviceName: peer.deviceName || 'Desktop Node',
+                    lastSeenAt: Date.now()
+                  });
+                  peerLatencies.set(peer.deviceId, {
+                    latencyMs: null,
+                    reachable: true,
+                    lastSeenAt: Date.now(),
+                    rejectReason: null
+                  });
+                  emitMeshPeersUpdate();
+                }
                 callbacks?.onPeerDiscovered?.(peer);
 
                 const freshState = loadVault();
-                if (!freshState) return;
+                if (!freshState || !peer?.deviceId) return;
 
                 if (isPeerTrusted(peer.deviceId, freshState)) {
-                  callbacks?.onLog?.(`✨ Paired peer rejoined: "${peer.deviceName || peer.deviceId}". Syncing...`);
+                  callbacks?.onLog?.(`✨ Paired peer came online: "${peer.deviceName || peer.deviceId}". Syncing...`);
                   callbacks?.onStatusChange?.('paired');
-                  callbacks?.onPairApproved?.({ deviceId: peer.deviceId, deviceName: peer.deviceName || peer.deviceId });
+                  callbacks?.onPairApproved?.({ deviceId: peer.deviceId, deviceName: peer.deviceName || peer.deviceId, publicKey: peer.publicKey });
                   broadcastVaultToPeer(peer.deviceId, socket, false);
+                  sendVaultSyncRequest(peer.deviceId, freshState, socket);
                 } else {
                   callbacks?.onLog?.(`📡 New peer joined network: ${peer.deviceName || peer.deviceId}`);
                   callbacks?.onLog?.(`Sending pairing request to ${peer.deviceName || peer.deviceId}...`);
@@ -1553,6 +1988,45 @@ export function initMobileVault() {
                     }
                   }));
                 }
+              } else if (message.type === 'peer-left') {
+                const leftId = message.deviceId;
+                if (leftId) {
+                  onlinePeers.delete(leftId);
+                  peerLatencies.set(leftId, {
+                    latencyMs: null,
+                    reachable: false,
+                    lastSeenAt: Date.now(),
+                    rejectReason: 'Peer disconnected'
+                  });
+                  failPendingPingsForPeer(leftId, 'Peer disconnected');
+                  callbacks?.onLog?.(`Peer went offline: ${leftId}`);
+                  callbacks?.onPeerLeft?.(leftId);
+                  emitMeshPeersUpdate();
+                }
+              } else if (message.type === 'peer-unreachable') {
+                const targetId = message.to;
+                const reason = message.reason || 'Peer is offline or not connected';
+                if (targetId) {
+                  onlinePeers.delete(targetId);
+                  peerLatencies.set(targetId, {
+                    latencyMs: null,
+                    reachable: false,
+                    lastSeenAt: Date.now(),
+                    rejectReason: reason
+                  });
+                  if (message.refId && pendingPings.has(message.refId)) {
+                    resolvePendingPing(message.refId, {
+                      peerId: targetId,
+                      reachable: false,
+                      rejected: true,
+                      latencyMs: null,
+                      reason
+                    });
+                  }
+                  failPendingPingsForPeer(targetId, reason);
+                  callbacks?.onPeerUnreachable?.({ peerId: targetId, refId: message.refId || null, reason });
+                  emitMeshPeersUpdate();
+                }
               } else if (message.type === 'signal') {
                 handleIncomingMobileSignal(message.from, message.payload, socket, callbacks);
               }
@@ -1565,6 +2039,7 @@ export function initMobileVault() {
             clearTimeout(connTimeout);
             callbacks?.onLog?.('Relay connection error.');
             callbacks?.onStatusChange?.('disconnected');
+            emitMeshPeersUpdate();
             if (!resolved) {
               resolved = true;
               resolve({ success: false, error: 'Connection error' });
@@ -1573,12 +2048,18 @@ export function initMobileVault() {
 
           socket.onclose = () => {
             clearTimeout(connTimeout);
+            if (activeSocket === socket) {
+              activeSocket = null;
+              connectedRelayUrl = null;
+            }
+            onlinePeers.clear();
+            failAllPendingPings('Relay disconnected');
             callbacks?.onLog?.('Disconnected from relay.');
             callbacks?.onStatusChange?.('disconnected');
-            activeSocket = null;
+            emitMeshPeersUpdate();
             if (!isManuallyStopped) {
               setTimeout(() => {
-                if (!activeSocket && !isManuallyStopped) {
+                if (!activeSocket && !isManuallyStopped && loadVault()) {
                   callbacks?.onLog?.('Attempting auto-reconnect to relay...');
                   (window as any).nexVault?.startNexGrid(options, callbacks).catch(() => {});
                 }
@@ -1600,8 +2081,12 @@ export function initMobileVault() {
         activeSocket.close();
         activeSocket = null;
       }
+      connectedRelayUrl = null;
+      onlinePeers.clear();
+      failAllPendingPings('NexGrid stopped');
       currentCallbacks?.onStatusChange?.('disconnected');
       currentCallbacks?.onLog?.('NexGrid stopped.');
+      emitMeshPeersUpdate();
       return { success: true };
     },
 
@@ -1722,13 +2207,12 @@ export function initMobileVault() {
       saveVault(state);
       notifyVaultUpdated();
 
-      // Broadcast update to all active/trusted peers and room if connected
+      // Broadcast encrypted update to all live online peers
       if (activeSocket && activeSocket.readyState === WebSocket.OPEN) {
-        const peers = getActiveAndTrustedPeers(state);
+        const peers = getOnlinePeerIds(state);
         for (const pid of peers) {
           broadcastVaultToPeer(pid, activeSocket, false);
         }
-        broadcastVaultToPeer('*', activeSocket, false);
       }
 
       return { success: true };
@@ -1790,8 +2274,8 @@ export function initMobileVault() {
       notifyVaultUpdated();
 
       if (activeSocket && activeSocket.readyState === WebSocket.OPEN) {
-        const peers = getActiveAndTrustedPeers(state);
-        console.log(`[Mobile] Broadcasting password deletion of "${service}" (${username || 'all'}) to ${peers.length} peer(s):`, peers);
+        const peers = getOnlinePeerIds(state);
+        console.log(`[Mobile] Broadcasting password deletion of "${service}" (${username || 'all'}) to ${peers.length} online peer(s):`, peers);
         for (const peerId of peers) {
           broadcastVaultToPeer(peerId, activeSocket, false);
           sendPeerMessage(peerId, {
@@ -1803,15 +2287,6 @@ export function initMobileVault() {
             timestamp: now
           }, state, activeSocket);
         }
-        broadcastVaultToPeer('*', activeSocket, false);
-        sendPeerMessage('*', {
-          type: 'credential-deleted',
-          itemType: 'password',
-          service: service.trim(),
-          username: username.trim(),
-          deletedAt: now,
-          timestamp: now
-        }, state, activeSocket);
       }
 
       return { success: true };
@@ -1827,11 +2302,14 @@ export function initMobileVault() {
 
       for (const p of state.passwords) {
         const target = normalizeDomain(p.service);
+        const nextCounter = (Number(p.logicalCounter) || 0) + 1;
         const existingTombIdx = state.deletedRecords.findIndex(d => normalizeDomain(d.service) === target && d.type === 'password');
         if (existingTombIdx >= 0) {
           state.deletedRecords[existingTombIdx].deletedAt = now;
+          state.deletedRecords[existingTombIdx].logicalCounter = Math.max(state.deletedRecords[existingTombIdx].logicalCounter || 0, nextCounter);
+          state.deletedRecords[existingTombIdx].peerId = state.devicePublicKey;
         } else {
-          state.deletedRecords.push({ service: p.service.trim(), type: 'password', deletedAt: now });
+          state.deletedRecords.push({ service: p.service.trim(), type: 'password', deletedAt: now, logicalCounter: nextCounter, peerId: state.devicePublicKey });
         }
       }
       state.passwords = [];
@@ -1839,11 +2317,10 @@ export function initMobileVault() {
       notifyVaultUpdated();
 
       if (activeSocket && activeSocket.readyState === WebSocket.OPEN) {
-        const peers = getActiveAndTrustedPeers(state);
+        const peers = getOnlinePeerIds(state);
         for (const peerId of peers) {
           broadcastVaultToPeer(peerId, activeSocket, false);
         }
-        broadcastVaultToPeer('*', activeSocket, false);
       }
       return { success: true, count };
     },
@@ -1856,6 +2333,7 @@ export function initMobileVault() {
       const target = normalizeDomain(cleanService);
       const now = Date.now();
       const existingIdx = state.otps.findIndex(o => normalizeDomain(o.service) === target);
+      const nextCounter = (existingIdx >= 0 ? Number(state.otps[existingIdx].logicalCounter) || 0 : 0) + 1;
       const entry: StoredOTP = {
         service: cleanService,
         secret,
@@ -1863,8 +2341,10 @@ export function initMobileVault() {
         digits,
         period,
         algorithm,
-        createdAt: new Date().toISOString(),
-        updatedAt: now
+        createdAt: existingIdx >= 0 ? state.otps[existingIdx].createdAt : new Date().toISOString(),
+        updatedAt: now,
+        logicalCounter: nextCounter,
+        peerId: state.devicePublicKey
       };
 
       if (existingIdx >= 0) {
@@ -1875,18 +2355,17 @@ export function initMobileVault() {
 
       // Remove from tombstones if previously deleted
       if (state.deletedRecords) {
-        state.deletedRecords = state.deletedRecords.filter(d => !(normalizeDomain(d.service) === target && d.type === 'otp' && d.deletedAt <= now));
+        state.deletedRecords = state.deletedRecords.filter(d => !(normalizeDomain(d.service) === target && d.type === 'otp' && (d.logicalCounter || 0) <= nextCounter));
       }
 
       saveVault(state);
       notifyVaultUpdated();
 
       if (activeSocket && activeSocket.readyState === WebSocket.OPEN) {
-        const peers = getActiveAndTrustedPeers(state);
+        const peers = getOnlinePeerIds(state);
         for (const peerId of peers) {
           broadcastVaultToPeer(peerId, activeSocket, false);
         }
-        broadcastVaultToPeer('*', activeSocket, false);
       }
 
       return { success: true };
@@ -1943,20 +2422,24 @@ export function initMobileVault() {
       if (!state) throw new Error('Vault is locked');
       const target = normalizeDomain(service);
       const now = Date.now();
+      const existingIdx = state.otps.findIndex(o => normalizeDomain(o.service) === target);
+      const nextCounter = (existingIdx >= 0 ? Number(state.otps[existingIdx].logicalCounter) || 0 : 0) + 1;
       state.otps = state.otps.filter(o => normalizeDomain(o.service) !== target);
       if (!state.deletedRecords) state.deletedRecords = [];
       const existingTombIdx = state.deletedRecords.findIndex(d => normalizeDomain(d.service) === target && d.type === 'otp');
       if (existingTombIdx >= 0) {
         state.deletedRecords[existingTombIdx].deletedAt = now;
+        state.deletedRecords[existingTombIdx].logicalCounter = Math.max(state.deletedRecords[existingTombIdx].logicalCounter || 0, nextCounter);
+        state.deletedRecords[existingTombIdx].peerId = state.devicePublicKey;
       } else {
-        state.deletedRecords.push({ service: service.trim(), type: 'otp', deletedAt: now });
+        state.deletedRecords.push({ service: service.trim(), type: 'otp', deletedAt: now, logicalCounter: nextCounter, peerId: state.devicePublicKey });
       }
       saveVault(state);
       notifyVaultUpdated();
 
       if (activeSocket && activeSocket.readyState === WebSocket.OPEN) {
-        const peers = getActiveAndTrustedPeers(state);
-        console.log(`[Mobile] Broadcasting OTP deletion of "${service}" to ${peers.length} peer(s):`, peers);
+        const peers = getOnlinePeerIds(state);
+        console.log(`[Mobile] Broadcasting OTP deletion of "${service}" to ${peers.length} online peer(s):`, peers);
         for (const peerId of peers) {
           broadcastVaultToPeer(peerId, activeSocket, false);
           sendPeerMessage(peerId, {
@@ -1967,14 +2450,6 @@ export function initMobileVault() {
             timestamp: now
           }, state, activeSocket);
         }
-        broadcastVaultToPeer('*', activeSocket, false);
-        sendPeerMessage('*', {
-          type: 'credential-deleted',
-          itemType: 'otp',
-          service: service.trim(),
-          deletedAt: now,
-          timestamp: now
-        }, state, activeSocket);
       }
       return { success: true };
     },
@@ -1989,11 +2464,14 @@ export function initMobileVault() {
 
       for (const o of state.otps) {
         const target = normalizeDomain(o.service);
+        const nextCounter = (Number(o.logicalCounter) || 0) + 1;
         const existingTombIdx = state.deletedRecords.findIndex(d => normalizeDomain(d.service) === target && d.type === 'otp');
         if (existingTombIdx >= 0) {
           state.deletedRecords[existingTombIdx].deletedAt = now;
+          state.deletedRecords[existingTombIdx].logicalCounter = Math.max(state.deletedRecords[existingTombIdx].logicalCounter || 0, nextCounter);
+          state.deletedRecords[existingTombIdx].peerId = state.devicePublicKey;
         } else {
-          state.deletedRecords.push({ service: o.service.trim(), type: 'otp', deletedAt: now });
+          state.deletedRecords.push({ service: o.service.trim(), type: 'otp', deletedAt: now, logicalCounter: nextCounter, peerId: state.devicePublicKey });
         }
       }
       state.otps = [];
@@ -2001,11 +2479,10 @@ export function initMobileVault() {
       notifyVaultUpdated();
 
       if (activeSocket && activeSocket.readyState === WebSocket.OPEN) {
-        const peers = getActiveAndTrustedPeers(state);
+        const peers = getOnlinePeerIds(state);
         for (const peerId of peers) {
           broadcastVaultToPeer(peerId, activeSocket, false);
         }
-        broadcastVaultToPeer('*', activeSocket, false);
       }
       return { success: true, count };
     },
@@ -2020,20 +2497,26 @@ export function initMobileVault() {
 
       for (const p of state.passwords) {
         const target = normalizeDomain(p.service);
+        const nextCounter = (Number(p.logicalCounter) || 0) + 1;
         const existingTombIdx = state.deletedRecords.findIndex(d => normalizeDomain(d.service) === target && d.type === 'password');
         if (existingTombIdx >= 0) {
           state.deletedRecords[existingTombIdx].deletedAt = now;
+          state.deletedRecords[existingTombIdx].logicalCounter = Math.max(state.deletedRecords[existingTombIdx].logicalCounter || 0, nextCounter);
+          state.deletedRecords[existingTombIdx].peerId = state.devicePublicKey;
         } else {
-          state.deletedRecords.push({ service: p.service.trim(), type: 'password', deletedAt: now });
+          state.deletedRecords.push({ service: p.service.trim(), type: 'password', deletedAt: now, logicalCounter: nextCounter, peerId: state.devicePublicKey });
         }
       }
       for (const o of state.otps) {
         const target = normalizeDomain(o.service);
+        const nextCounter = (Number(o.logicalCounter) || 0) + 1;
         const existingTombIdx = state.deletedRecords.findIndex(d => normalizeDomain(d.service) === target && d.type === 'otp');
         if (existingTombIdx >= 0) {
           state.deletedRecords[existingTombIdx].deletedAt = now;
+          state.deletedRecords[existingTombIdx].logicalCounter = Math.max(state.deletedRecords[existingTombIdx].logicalCounter || 0, nextCounter);
+          state.deletedRecords[existingTombIdx].peerId = state.devicePublicKey;
         } else {
-          state.deletedRecords.push({ service: o.service.trim(), type: 'otp', deletedAt: now });
+          state.deletedRecords.push({ service: o.service.trim(), type: 'otp', deletedAt: now, logicalCounter: nextCounter, peerId: state.devicePublicKey });
         }
       }
       state.passwords = [];
@@ -2042,11 +2525,10 @@ export function initMobileVault() {
       notifyVaultUpdated();
 
       if (activeSocket && activeSocket.readyState === WebSocket.OPEN) {
-        const peers = getActiveAndTrustedPeers(state);
+        const peers = getOnlinePeerIds(state);
         for (const peerId of peers) {
           broadcastVaultToPeer(peerId, activeSocket, false);
         }
-        broadcastVaultToPeer('*', activeSocket, false);
       }
       return { success: true, passwordsCount: pwCount, otpsCount: otpCount, totalCount: pwCount + otpCount };
     },
@@ -2061,14 +2543,19 @@ export function initMobileVault() {
       for (const item of items) {
         if (!item.service || !item.credential) continue;
         const cleanService = item.service.trim();
+        const cleanUser = (item.username || '').trim();
+        const cleanUserLower = cleanUser.toLowerCase();
         const target = normalizeDomain(cleanService);
-        const existingIdx = state.passwords.findIndex(p => normalizeDomain(p.service) === target);
+        const existingIdx = state.passwords.findIndex(p => normalizeDomain(p.service) === target && (p.username || '').trim().toLowerCase() === cleanUserLower);
+        const nextCounter = (existingIdx >= 0 ? Number(state.passwords[existingIdx].logicalCounter) || 0 : 0) + 1;
         const entry: StoredCredential = {
           service: cleanService,
           credential: item.credential,
-          username: (item.username || '').trim(),
-          createdAt: new Date().toISOString(),
-          updatedAt: now
+          username: cleanUser,
+          createdAt: existingIdx >= 0 ? state.passwords[existingIdx].createdAt : new Date().toISOString(),
+          updatedAt: now,
+          logicalCounter: nextCounter,
+          peerId: state.devicePublicKey
         };
         if (existingIdx >= 0) {
           state.passwords[existingIdx] = entry;
@@ -2076,7 +2563,7 @@ export function initMobileVault() {
           state.passwords.push(entry);
         }
         if (state.deletedRecords) {
-          state.deletedRecords = state.deletedRecords.filter(d => !(normalizeDomain(d.service) === target && d.type === 'password' && d.deletedAt <= now));
+          state.deletedRecords = state.deletedRecords.filter(d => !(normalizeDomain(d.service) === target && d.type === 'password' && (d.logicalCounter || 0) <= nextCounter));
         }
         imported++;
       }
@@ -2085,11 +2572,10 @@ export function initMobileVault() {
       notifyVaultUpdated();
 
       if (activeSocket && activeSocket.readyState === WebSocket.OPEN) {
-        const peers = getActiveAndTrustedPeers(state);
+        const peers = getOnlinePeerIds(state);
         for (const peerId of peers) {
           broadcastVaultToPeer(peerId, activeSocket, false);
         }
-        broadcastVaultToPeer('*', activeSocket, false);
       }
 
       return { success: true, count: imported };
@@ -2108,11 +2594,14 @@ export function initMobileVault() {
         const cleanSecret = item.secret.replace(/\s+/g, '').toUpperCase();
         const target = normalizeDomain(cleanService);
         const existingIdx = state.otps.findIndex(o => normalizeDomain(o.service) === target);
+        const nextCounter = (existingIdx >= 0 ? Number(state.otps[existingIdx].logicalCounter) || 0 : 0) + 1;
         const entry: StoredOTP = {
           service: cleanService,
           secret: cleanSecret,
-          createdAt: new Date().toISOString(),
-          updatedAt: now
+          createdAt: existingIdx >= 0 ? state.otps[existingIdx].createdAt : new Date().toISOString(),
+          updatedAt: now,
+          logicalCounter: nextCounter,
+          peerId: state.devicePublicKey
         };
         if (existingIdx >= 0) {
           state.otps[existingIdx] = entry;
@@ -2120,7 +2609,7 @@ export function initMobileVault() {
           state.otps.push(entry);
         }
         if (state.deletedRecords) {
-          state.deletedRecords = state.deletedRecords.filter(d => !(normalizeDomain(d.service) === target && d.type === 'otp' && d.deletedAt <= now));
+          state.deletedRecords = state.deletedRecords.filter(d => !(normalizeDomain(d.service) === target && d.type === 'otp' && (d.logicalCounter || 0) <= nextCounter));
         }
         imported++;
       }
@@ -2129,11 +2618,10 @@ export function initMobileVault() {
       notifyVaultUpdated();
 
       if (activeSocket && activeSocket.readyState === WebSocket.OPEN) {
-        const peers = getActiveAndTrustedPeers(state);
+        const peers = getOnlinePeerIds(state);
         for (const peerId of peers) {
           broadcastVaultToPeer(peerId, activeSocket, false);
         }
-        broadcastVaultToPeer('*', activeSocket, false);
       }
 
       return { success: true, count: imported };
@@ -2141,40 +2629,50 @@ export function initMobileVault() {
 
     async syncWithPeers() {
       const state = loadVault();
-      if (!state) return { success: false, error: 'Vault is locked' };
-      let sentCount = 0;
-      if (activeSocket && activeSocket.readyState === WebSocket.OPEN) {
-        const peers = getActiveAndTrustedPeers(state);
-        for (const peerId of peers) {
-          activeSocket.send(JSON.stringify({
-            type: 'signal',
-            to: peerId,
-            payload: {
-              type: 'vault-sync-request',
-              fromDeviceId: state.devicePublicKey,
-              publicKey: state.x25519PublicKey
-            }
-          }));
-          sentCount++;
+      if (!state) return { success: false, relayConnected: false, syncedPeers: [], unreachablePeers: [], error: 'Vault is locked' };
+      const relayConnected = isRelayOpen();
+      const syncedPeers: string[] = [];
+      const unreachablePeers: string[] = [];
+
+      if (relayConnected && activeSocket) {
+        const liveIds = getOnlinePeerIds(state);
+        for (const peerId of liveIds) {
+          broadcastVaultToPeer(peerId, activeSocket, false);
+          sendVaultSyncRequest(peerId, state, activeSocket);
+          syncedPeers.push(peerId);
         }
-        // Always broadcast a sync-request and full vault state to the room '*'
-        activeSocket.send(JSON.stringify({
-          type: 'signal',
-          to: '*',
-          payload: {
-            type: 'vault-sync-request',
-            fromDeviceId: state.devicePublicKey,
-            publicKey: state.x25519PublicKey
-          }
-        }));
-        broadcastVaultToPeer('*', activeSocket, false);
       }
+
+      for (const raw of (state.trustedPeers || [])) {
+        const pid = typeof raw === 'string' ? raw : raw?.deviceId;
+        if (pid && pid !== state.devicePublicKey && !syncedPeers.includes(pid)) {
+          unreachablePeers.push(pid);
+        }
+      }
+
       return {
         success: true,
-        peersContacted: sentCount,
+        relayConnected,
+        syncedPeers,
+        unreachablePeers,
+        peersContacted: syncedPeers.length,
         passwordsCount: state.passwords.length,
         otpsCount: state.otps.length
       };
+    },
+
+    async getMeshStatus() {
+      return { success: true, ...getMeshStatusSnapshot() };
+    },
+
+    async pingPeer(peerId: string) {
+      const result = await pingMobilePeer(peerId);
+      return { success: true, result };
+    },
+
+    async pingAllPeers() {
+      const res = await pingAllMobilePeers();
+      return { success: true, ...res };
     },
 
     async checkForUpdates() {

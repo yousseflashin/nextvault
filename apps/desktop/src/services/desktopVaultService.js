@@ -345,35 +345,45 @@ class DesktopVaultService {
       );
     }
 
-    // C. Remove passwords deleted by tombstones (match service AND username)
+    // C. Remove passwords deleted by tombstones (match service AND username) without inflating tombstone clocks
     for (const oldP of currentPasswords) {
       const match = result.passwords.some(p => {
         return normalizeDomain(p.service) === normalizeDomain(oldP.service_name) &&
                String(p.username || '').toLowerCase() === String(oldP.username || '').toLowerCase();
       });
       if (!match) {
-        this.database.deletePassword(user.id, oldP.service_name, oldP.username, Date.now(), 0, fromPeerId);
+        if (typeof this.database.removePasswordRow === 'function') {
+          this.database.removePasswordRow(user.id, oldP.service_name, oldP.username);
+        } else {
+          this.database.deletePassword(user.id, oldP.service_name, oldP.username, Date.now(), 0, fromPeerId);
+        }
       }
     }
 
-    // D. Reconcile OTPs
+    // D. Reconcile OTPs (preserving logical clocks and peer attribution)
     for (const o of result.otps) {
       this.database.addOTP(
         user.id,
         o.service,
         o.secret,
         context.encryptionKey,
-        o.updatedAt
+        o.updatedAt,
+        o.logicalCounter || 1,
+        o.peerId || fromPeerId || ''
       );
     }
 
-    // E. Remove OTPs deleted by tombstones
+    // E. Remove OTPs deleted by tombstones without inflating tombstone clocks
     for (const oldO of currentOtps) {
       const match = result.otps.some(o => {
         return normalizeDomain(o.service) === normalizeDomain(oldO.service_name);
       });
       if (!match) {
-        this.database.deleteOtpSecret(user.id, oldO.service_name, Date.now());
+        if (typeof this.database.removeOtpRow === 'function') {
+          this.database.removeOtpRow(user.id, oldO.service_name);
+        } else {
+          this.database.deleteOtpSecret(user.id, oldO.service_name, Date.now());
+        }
       }
     }
 

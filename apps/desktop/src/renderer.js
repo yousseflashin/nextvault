@@ -991,11 +991,20 @@
           gridLog('NexGrid connected to ' + (r.relayUrl || relayUrl));
           if (r.peers && r.peers.length) {
             gridLog('Active peers: ' + r.peers.map(p => p.deviceName || p.deviceId).join(', '));
+          } else {
+            gridLog('Connected to relay. No other online peers detected yet.');
           }
+          await loadTrustedDevicesUI();
         } else {
-          gridLog('Error: ' + r.error);
+          $('grid-badge').innerHTML = '<span class="dot" style="background: var(--nv-danger);"></span>offline';
+          $('grid-status-pill').textContent = 'Offline';
+          gridLog('Error: ' + (r.error || 'Unable to connect to relay'));
+          await loadTrustedDevicesUI();
         }
-      } catch (e) { gridLog('Exception: ' + e.message); }
+      } catch (e) {
+        gridLog('Exception: ' + e.message);
+        await loadTrustedDevicesUI();
+      }
     }
 
     async function pairWithPeerCode() {
@@ -1019,11 +1028,12 @@
       gridLog('Stopping NexGrid...');
       try {
         await window.nexVault.stopNexGrid();
-        $('grid-badge').innerHTML = '<span class="dot"></span>stopped';
+        $('grid-badge').innerHTML = '<span class="dot" style="background: #64748b;"></span>stopped';
         $('grid-status-pill').textContent = 'Local';
         $('pair-code-box').style.display = 'none';
         $('pair-approval-box').style.display = 'none';
         gridLog('NexGrid stopped.');
+        await loadTrustedDevicesUI();
       } catch (e) { gridLog('Error: ' + e.message); }
     }
 
@@ -1065,12 +1075,18 @@
     async function syncAndRefreshVault() {
       setStatus('Syncing with peers...');
       try {
-        await window.nexVault.syncVaultToPeers();
+        const res = await window.nexVault.syncVaultToPeers();
         await listPasswords();
         await listOTPs();
         await loadTrustedDevicesUI();
         const timeStr = new Date().toLocaleTimeString();
-        setStatus(`Refreshed at ${timeStr}`);
+        if (res && !res.relayConnected) {
+          setStatus(`Local refreshed at ${timeStr} (Relay offline)`);
+        } else if (res && Array.isArray(res.syncedPeers) && res.syncedPeers.length > 0) {
+          setStatus(`Synced with ${res.syncedPeers.length} online peer(s) at ${timeStr}`);
+        } else {
+          setStatus(`Refreshed at ${timeStr} (0 online peers reachable)`);
+        }
       } catch (err) {
         setStatus('Sync notice: ' + err.message);
       }
@@ -1078,36 +1094,62 @@
 
     async function loadTrustedDevicesUI() {
       const container = $('trusted-devices-list');
-      if (!container || !window.nexVault?.getTrustedDevices) return;
+      if (!container) return;
       try {
-        const res = await window.nexVault.getTrustedDevices();
-        const devices = deduplicatePeersList(res.devices || []);
-        
+        let relayConnected = false;
+        let devices = [];
+        if (window.nexVault?.getMeshStatus) {
+          const mesh = await window.nexVault.getMeshStatus();
+          relayConnected = Boolean(mesh?.relayConnected);
+          devices = deduplicatePeersList(mesh?.peers || []);
+        } else if (window.nexVault?.getTrustedDevices) {
+          const res = await window.nexVault.getTrustedDevices();
+          devices = deduplicatePeersList(res.devices || []).map(d => ({ ...d, online: false, rejected: false, latencyMs: null }));
+        }
+
         // Update target peer select in Security Center
         const selectEl = $('grant-target-peer-select');
         if (selectEl) {
-          selectEl.innerHTML = '<option value="">Select a paired device...</option>' + 
-            devices.map(d => `<option value="${escapeHtml(d.deviceId)}">${escapeHtml(d.deviceName || d.deviceId.slice(0, 14))}</option>`).join('');
+          selectEl.innerHTML = '<option value="">Select a paired device...</option>' +
+            devices.map(d => `<option value="${escapeHtml(d.deviceId)}">${escapeHtml(d.deviceName || d.deviceId.slice(0, 14))} ${d.online ? '(Online)' : '(Offline)'}</option>`).join('');
         }
 
         if (typeof desktopMeshVisualizer !== 'undefined') {
-          desktopMeshVisualizer.updateNodes(devices);
+          desktopMeshVisualizer.updateMeshState(devices, relayConnected);
         }
 
         if (!devices.length) {
-          container.innerHTML = '<div class="nv-empty" style="padding: 1rem;">No paired devices yet. Mobile devices will appear here once linked.</div>';
+          container.innerHTML = '<div class="nv-empty" style="padding: 1rem;">No paired devices yet. Mobile or desktop peers will appear here once linked.</div>';
           return;
         }
-        container.innerHTML = devices.map(d => `
-          <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 0.95rem; background: var(--nv-bg-2); border: 1px solid var(--nv-border); border-radius: var(--nv-radius-sm); margin-bottom: 0.5rem; flex-wrap: wrap; gap: 0.5rem;">
+        container.innerHTML = devices.map(d => {
+          const isOnline = Boolean(d.online);
+          const isRejected = !isOnline && Boolean(d.rejected);
+          const dotColor = isOnline ? '#10b981' : (isRejected ? '#dc2626' : '#475569');
+          const statusLabel = isOnline
+            ? (typeof d.latencyMs === 'number' ? `Online · ${d.latencyMs}ms` : 'Online')
+            : (isRejected ? 'Unreachable' : 'Offline');
+          const badgeStyle = isOnline
+            ? 'background: rgba(16, 185, 129, 0.14); color: #10b981; border-color: rgba(16, 185, 129, 0.35);'
+            : (isRejected
+              ? 'background: rgba(127, 29, 29, 0.25); color: #f87171; border-color: rgba(185, 28, 28, 0.45);'
+              : 'background: rgba(30, 41, 59, 0.6); color: #64748b; border-color: rgba(71, 85, 105, 0.35);');
+          const rowOpacity = isOnline ? '1' : '0.68';
+          const rowBorder = isRejected ? 'rgba(153, 27, 27, 0.45)' : 'var(--nv-border)';
+          return `
+          <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 0.95rem; background: ${isOnline ? 'var(--nv-bg-2)' : '#070a10'}; border: 1px solid ${rowBorder}; border-radius: var(--nv-radius-sm); margin-bottom: 0.5rem; flex-wrap: wrap; gap: 0.5rem; opacity: ${rowOpacity};">
             <div>
-              <div style="font-weight: 600; color: #fff; display: flex; align-items: center; gap: 0.4rem;">
-                <span class="nv-pulse-dot" style="width: 6px; height: 6px;"></span>
+              <div style="font-weight: 600; color: ${isOnline ? '#fff' : '#94a3b8'}; display: flex; align-items: center; gap: 0.45rem;">
+                <span style="display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: ${dotColor}; ${isOnline ? 'box-shadow: 0 0 8px #10b981;' : ''}"></span>
                 <span>${escapeHtml(d.deviceName || 'NexVault Node')}</span>
+                <span class="nv-badge" style="font-size: 0.65rem; padding: 1px 6px; ${badgeStyle}">${escapeHtml(statusLabel)}</span>
               </div>
               <div style="font-size: 0.72rem; color: var(--nv-muted); font-family: var(--nv-font-mono);">${escapeHtml(d.deviceId)}</div>
             </div>
             <div style="display: flex; gap: 0.35rem; align-items: center; flex-wrap: wrap;">
+              <button class="nv-btn nv-btn-ghost nv-btn-sm" style="font-size: 0.7rem; padding: 0.25rem 0.5rem;" onclick="desktopMeshVisualizer.pingSinglePeer('${escapeHtml(d.deviceId)}')">
+                Ping
+              </button>
               <button class="nv-btn nv-btn-sm" style="font-size: 0.7rem; padding: 0.25rem 0.5rem;" onclick="grantPeerExtensionUI('${escapeHtml(d.deviceId)}', '1week')">
                 +1 Week
               </button>
@@ -1121,24 +1163,17 @@
                 Revoke
               </button>
             </div>
-          </div>
-        `).join('');
+          </div>`;
+        }).join('');
       } catch (err) {
         console.error('Failed to load trusted devices:', err);
       }
     }
 
     async function grantPeerExtensionUI(deviceId, duration = '1week') {
-      setStatus(`Beaming safe period extension (${duration}) to peer...`);
+      setStatus(`Sending safe period extension (${duration}) to peer...`);
       try {
-        desktopMeshVisualizer.beamExtensionGrant(deviceId, duration);
-        if (window.electronAPI?.grantPeerExtension) {
-          const res = await window.electronAPI.grantPeerExtension(deviceId, duration);
-          if (res.success) {
-            setStatus(`✓ Successfully granted ${duration} safe period extension!`);
-            gridLog(`Granted ${duration} safe period extension to peer ${deviceId}`);
-          }
-        }
+        await desktopMeshVisualizer.beamExtensionGrant(deviceId, duration);
       } catch (err) {
         setStatus('Grant notice: ' + err.message);
       }
@@ -1147,10 +1182,16 @@
     async function requestPeerToExtendUI(deviceId, duration = '1week') {
       setStatus('Prompting peer to check in and extend safe period...');
       try {
-        if (window.electronAPI?.requestPeerToExtend) {
-          await window.electronAPI.requestPeerToExtend(deviceId, duration);
-          setStatus('✓ Extension prompt dispatched to peer');
-          desktopMeshVisualizer.showToast('🔔 Extension prompt dispatched to peer');
+        if (window.nexVault?.requestPeerToExtend) {
+          const res = await window.nexVault.requestPeerToExtend(deviceId, duration);
+          if (res && res.success) {
+            setStatus('✓ Extension prompt dispatched to peer');
+            desktopMeshVisualizer.showToast('🔔 Extension prompt dispatched to peer', true);
+          } else {
+            const reason = res?.error || 'Peer is offline or unreachable';
+            setStatus('✕ Prompt failed: ' + reason);
+            desktopMeshVisualizer.markPeerRejected(deviceId, reason);
+          }
         }
       } catch (err) {
         setStatus('Prompt notice: ' + err.message);
@@ -1169,20 +1210,17 @@
       await grantPeerExtensionUI(peerId, dur);
     }
 
-    // Serverless Peer-to-Peer Mesh Visualizer Engine (Decentralized, No Central Host)
+    // Real Truth-Based Peer-to-Peer Mesh Visualizer Engine
     const desktopMeshVisualizer = {
       canvas: null,
       ctx: null,
+      relayConnected: false,
       nodes: [
-        { id: 0, name: "This Node (Linux)", type: "desktop", icon: "DESK", x: 0.5, y: 0.5, isLocal: true, safeHours: 24, latency: 0, status: "Local Enclave", color: "#10b981", deviceId: "local" }
-      ],
-      defaultDemoNodes: [
-        { id: 1, name: "Pixel 8 Pro (Android)", type: "mobile", icon: "MOB", x: 0.22, y: 0.35, isLocal: false, safeHours: 18.2, latency: 16, status: "Direct P2P WebRTC", color: "#10b981", deviceId: "peer-pixel" },
-        { id: 2, name: "Laptop Node (macOS)", type: "laptop", icon: "LAP", x: 0.78, y: 0.35, isLocal: false, safeHours: 23.8, latency: 12, status: "Direct P2P WebRTC", color: "#10b981", deviceId: "peer-mac" },
-        { id: 3, name: "Remote Peer (Workstation)", type: "desktop", icon: "DESK", x: 0.50, y: 0.82, isLocal: false, safeHours: 720, latency: 8, status: "Direct P2P WebRTC", color: "#10b981", deviceId: "peer-linux" }
+        { id: 0, name: "This Node (Desktop)", type: "desktop", icon: "DESK", x: 0.5, y: 0.5, isLocal: true, online: true, rejected: false, latencyMs: 0, status: "Local Enclave", rejectReason: null, color: "#10b981", deviceId: "local" }
       ],
       packets: [],
       ripples: [],
+      rejectMarks: [],
       selectedNode: null,
       frame: 0,
       initialized: false,
@@ -1196,7 +1234,6 @@
         window.addEventListener('resize', () => this.resize());
         this.canvas.addEventListener('click', (e) => this.handleClick(e));
 
-        // Use ResizeObserver on container so switching tabs or resizing layout always updates canvas immediately
         const container = this.canvas.closest('.nv-mesh-container') || this.canvas.parentElement;
         if (container && window.ResizeObserver) {
           try {
@@ -1228,54 +1265,163 @@
         }
       },
 
-      updateNodes(trustedDevices) {
-        const local = this.nodes[0] || { id: 0, name: "This Node (Linux)", type: "desktop", icon: "DESK", x: 0.5, y: 0.5, isLocal: true, safeHours: 24, latency: 0, status: "Local Enclave", color: "#10b981", deviceId: "local" };
-        const deduped = deduplicatePeersList(trustedDevices || []);
-        if (!deduped.length) {
-          this.nodes = [local, ...this.defaultDemoNodes];
-          if ($('mesh-topo-status')) $('mesh-topo-status').textContent = 'Serverless Demo Mesh';
-          return;
+      updateNodes(devices) {
+        this.updateMeshState(devices, this.relayConnected);
+      },
+
+      updateMeshState(devices, relayConnected) {
+        this.relayConnected = Boolean(relayConnected);
+        const local = {
+          id: 0,
+          name: "This Node (Desktop)",
+          type: "desktop",
+          icon: "DESK",
+          x: 0.5,
+          y: 0.5,
+          isLocal: true,
+          online: this.relayConnected,
+          rejected: false,
+          latencyMs: 0,
+          status: this.relayConnected ? "Relay Connected" : "Relay Offline",
+          rejectReason: null,
+          color: this.relayConnected ? "#10b981" : "#64748b",
+          deviceId: "local"
+        };
+
+        const deduped = deduplicatePeersList(devices || []);
+        const prevById = new Map(this.nodes.filter(n => !n.isLocal).map(n => [n.deviceId, n]));
+        const total = deduped.length;
+        const onlineCount = deduped.filter(d => d.online && this.relayConnected).length;
+
+        const statusBadge = $('mesh-topo-status');
+        const statusDot = $('mesh-topo-dot');
+        if (statusBadge) {
+          if (!this.relayConnected) {
+            statusBadge.textContent = 'Relay Offline';
+            statusBadge.className = 'nv-badge';
+          } else if (total === 0) {
+            statusBadge.textContent = '0 Peers Linked';
+            statusBadge.className = 'nv-badge';
+          } else if (onlineCount > 0) {
+            statusBadge.textContent = `${onlineCount} / ${total} Peer${total > 1 ? 's' : ''} Online`;
+            statusBadge.className = 'nv-badge success';
+          } else {
+            statusBadge.textContent = `0 / ${total} Online (Offline)`;
+            statusBadge.className = 'nv-badge';
+          }
+        }
+        if (statusDot) {
+          statusDot.style.background = (this.relayConnected && onlineCount > 0)
+            ? '#10b981'
+            : (this.relayConnected ? '#f59e0b' : '#475569');
         }
 
-        if ($('mesh-topo-status')) $('mesh-topo-status').textContent = `${deduped.length} P2P Peer${deduped.length > 1 ? 's' : ''} Linked`;
-        const angles = [0.35 * Math.PI, 0.85 * Math.PI, 1.35 * Math.PI, 1.85 * Math.PI, 0.1 * Math.PI];
         const newNodes = [local];
         deduped.forEach((d, idx) => {
-          const angle = angles[idx % angles.length];
-          const dist = 0.35;
+          const angle = ((idx / Math.max(1, total)) * Math.PI * 2) - (Math.PI / 2) + (total === 1 ? Math.PI * 0.2 : 0);
+          const dist = 0.34;
           const x = 0.5 + Math.cos(angle) * dist;
           const y = 0.5 + Math.sin(angle) * (dist * 0.85);
-          const isPhone = /android|phone|pixel|galaxy|ios|mobile/i.test(d.deviceName || d.name || '');
+          const prev = prevById.get(d.deviceId);
+          const isPhone = /android|phone|pixel|galaxy|ios|mobile/i.test(d.deviceName || d.name || '') || String(d.deviceId || '').startsWith('mobile-');
+          const isOnline = Boolean(d.online && this.relayConnected);
+          const isRejected = !isOnline && Boolean(d.rejected || prev?.rejected);
+          const rejectReason = isOnline ? null : (d.rejectReason || prev?.rejectReason || (this.relayConnected ? 'Peer offline' : 'Relay offline'));
+          const latencyMs = isOnline ? (typeof d.latencyMs === 'number' ? d.latencyMs : (prev?.online ? prev.latencyMs : null)) : null;
+
           newNodes.push({
             id: idx + 1,
             name: d.deviceName || d.name || 'NexVault Peer',
             type: isPhone ? 'mobile' : 'laptop',
             icon: isPhone ? 'MOB' : 'LAP',
-            x: Math.max(0.15, Math.min(0.85, x)),
-            y: Math.max(0.15, Math.min(0.85, y)),
+            x: Math.max(0.16, Math.min(0.84, x)),
+            y: Math.max(0.18, Math.min(0.82, y)),
             isLocal: false,
-            safeHours: 24,
-            latency: 12 + (idx * 4),
-            status: 'P2P WebRTC Direct',
-            color: '#10b981',
+            online: isOnline,
+            rejected: isRejected,
+            rejectReason,
+            latencyMs,
+            lastSeenAt: d.lastSeenAt || prev?.lastSeenAt || null,
+            status: isOnline ? 'E2E Relay Tunnel' : (isRejected ? 'Unreachable / Rejected' : 'Offline'),
+            color: isOnline ? '#10b981' : (isRejected ? '#991b1b' : '#334155'),
             deviceId: d.deviceId || `peer-${idx}`
           });
         });
+
         this.nodes = newNodes;
+        if (this.selectedNode) {
+          const updatedSel = this.nodes.find(n => n.deviceId === this.selectedNode.deviceId);
+          if (updatedSel) {
+            this.selectedNode = updatedSel;
+            this.openInspector(updatedSel);
+          } else {
+            this.closeInspector();
+          }
+        }
+      },
+
+      findNodeByDeviceId(peerId) {
+        if (!peerId) return null;
+        return this.nodes.find(n => !n.isLocal && n.deviceId === peerId) || null;
+      },
+
+      markPeerOnline(peerId, latencyMs = null, deviceName = null) {
+        const node = this.findNodeByDeviceId(peerId);
+        if (!node) return;
+        node.online = true;
+        node.rejected = false;
+        node.rejectReason = null;
+        if (typeof latencyMs === 'number') node.latencyMs = latencyMs;
+        if (deviceName) node.name = deviceName;
+        node.status = 'E2E Relay Tunnel';
+        node.color = '#10b981';
+        node.lastSeenAt = new Date().toISOString();
+        if (this.selectedNode?.deviceId === peerId) this.openInspector(node);
+      },
+
+      markPeerOffline(peerId, reason = 'Peer disconnected') {
+        const node = this.findNodeByDeviceId(peerId);
+        if (!node) return;
+        node.online = false;
+        node.latencyMs = null;
+        node.status = 'Offline';
+        node.rejectReason = reason;
+        node.color = '#334155';
+        if (this.selectedNode?.deviceId === peerId) this.openInspector(node);
+      },
+
+      markPeerRejected(peerId, reason = 'Peer unreachable or removed') {
+        const node = this.findNodeByDeviceId(peerId);
+        if (!node) return;
+        node.online = false;
+        node.rejected = true;
+        node.latencyMs = null;
+        node.status = 'Unreachable / Rejected';
+        node.rejectReason = reason;
+        node.color = '#991b1b';
+        this.addPacket(0, this.nodes.indexOf(node), 'rejected', { reason });
+        this.showToast(`✕ "${node.name}" rejected / unreachable (${reason})`, false);
+        if (this.selectedNode?.deviceId === peerId) this.openInspector(node);
       },
 
       addPacket(fromIndex, toIndex, type, payload) {
         const from = this.nodes[fromIndex];
         const to = this.nodes[toIndex];
         if (!from || !to) return;
+        const isRejected = type === 'rejected';
         this.packets.push({
           from, to,
           progress: 0,
-          speed: 0.016 + Math.random() * 0.008,
-          type: type || 'extension-grant',
+          stopAt: isRejected ? 0.62 : 1.0,
+          speed: isRejected ? 0.028 : 0.022,
+          type: type || 'sync',
           payload: payload || {},
-          size: type === 'extension-grant' ? 7 : 4,
-          color: type === 'extension-grant' ? '#10b981' : (type === 'ping' ? '#0ea5e9' : '#f59e0b'),
+          size: type === 'extension-grant' ? 6 : 4,
+          color: isRejected
+            ? '#dc2626'
+            : (type === 'extension-grant' || type === 'ack'
+              ? '#10b981'
+              : (type === 'ping' || type === 'pong' ? '#0ea5e9' : '#f59e0b')),
           tail: []
         });
       },
@@ -1284,10 +1430,14 @@
         this.ripples.push({
           x, y,
           radius: 6,
-          maxRadius: 40,
+          maxRadius: 38,
           alpha: 0.9,
           color: color || '#10b981'
         });
+      },
+
+      addRejectMark(x, y) {
+        this.rejectMarks.push({ x, y, alpha: 1.0, frame: 0 });
       },
 
       showToast(msg, isSuccess = true) {
@@ -1295,52 +1445,144 @@
         const text = $('desktop-mesh-toast-msg');
         if (!toast || !text) return;
         text.textContent = msg;
-        toast.style.borderColor = isSuccess ? 'rgba(16, 185, 129, 0.6)' : 'rgba(14, 165, 233, 0.6)';
+        toast.style.borderColor = isSuccess ? 'rgba(16, 185, 129, 0.6)' : 'rgba(220, 38, 38, 0.65)';
         toast.classList.add('active');
         clearTimeout(window._meshToastTimer);
         window._meshToastTimer = setTimeout(() => {
           toast.classList.remove('active');
-        }, 3600);
+        }, 3800);
       },
 
-      beamExtensionGrant(targetId, duration = '1week') {
+      async beamExtensionGrant(targetId, duration = '1week') {
         let targetNode = null;
         if (typeof targetId === 'number') {
           targetNode = this.nodes[targetId];
         } else if (typeof targetId === 'string') {
           targetNode = this.nodes.find(n => n.deviceId === targetId);
         }
-        if (!targetNode) {
+        if (!targetNode || targetNode.isLocal) {
           const peers = this.nodes.filter(n => !n.isLocal);
-          if (!peers.length) return this.showToast('No peer nodes available to beam extension');
-          targetNode = peers[0];
+          if (!peers.length) return this.showToast('No paired peer nodes available', false);
+          targetNode = (this.selectedNode && !this.selectedNode.isLocal) ? this.selectedNode : peers[0];
         }
 
         const durLabel = duration === '1week' ? '+7 Days' : '+30 Days';
-        this.showToast(`Safe period extension sent to "${targetNode.name}" (${durLabel})`);
-        this.addPacket(0, this.nodes.indexOf(targetNode), 'extension-grant', { duration, durLabel, targetName: targetNode.name });
+        if (!window.nexVault?.grantPeerExtension) return;
 
-        if (targetNode.deviceId && targetNode.deviceId !== 'peer-mac' && targetNode.deviceId !== 'peer-pixel' && window.electronAPI?.grantPeerExtension) {
-          window.electronAPI.grantPeerExtension(targetNode.deviceId, duration).catch(() => {});
+        const res = await window.nexVault.grantPeerExtension(targetNode.deviceId, duration);
+        if (res && res.success) {
+          this.addPacket(0, this.nodes.indexOf(targetNode), 'extension-grant', { duration, durLabel });
+          this.showToast(`Safe period grant (${durLabel}) sent to "${targetNode.name}"`, true);
+          gridLog(`Granted ${duration} safe period extension to ${targetNode.name} (${targetNode.deviceId})`);
+          setStatus(`✓ Sent ${duration} extension grant to ${targetNode.name}`);
+        } else {
+          const reason = res?.error || 'Peer is offline or removed';
+          this.markPeerRejected(targetNode.deviceId, reason);
+          gridLog(`✕ Extension grant to "${targetNode.name}" failed: ${reason}`);
+          setStatus(`✕ Cannot reach "${targetNode.name}": ${reason}`);
         }
       },
 
-      pingAllPeers() {
-        this.showToast('P2P discovery ping sent across mesh');
-        for (let i = 1; i < this.nodes.length; i++) {
-          setTimeout(() => this.addPacket(0, i, 'ping', { latency: this.nodes[i].latency }), i * 110);
+      async pingSinglePeer(peerId) {
+        const node = this.findNodeByDeviceId(peerId);
+        if (!node) return;
+        if (!window.nexVault?.pingPeer) return;
+        this.addPacket(0, this.nodes.indexOf(node), 'ping', {});
+        const res = await window.nexVault.pingPeer(peerId);
+        const ping = res?.result;
+        if (ping && ping.reachable) {
+          this.markPeerOnline(peerId, ping.latencyMs, ping.deviceName);
+          this.addPacket(this.nodes.indexOf(node), 0, 'pong', { latencyMs: ping.latencyMs });
+          this.showToast(`✓ Pong from "${node.name}" (${ping.latencyMs}ms)`, true);
+          gridLog(`Ping OK: "${node.name}" responded in ${ping.latencyMs}ms`);
+        } else {
+          const reason = ping?.reason || res?.error || 'Peer unreachable';
+          this.markPeerRejected(peerId, reason);
+          gridLog(`✕ Ping REJECTED for "${node.name}": ${reason}`);
         }
+        await loadTrustedDevicesUI();
       },
 
-      simulateVaultSync() {
-        this.showToast('Synchronizing vault records peer-to-peer...');
-        for (let i = 1; i < this.nodes.length; i++) {
-          setTimeout(() => this.addPacket(0, i, 'sync', {}), i * 120);
+      async pingAllPeers() {
+        const peers = this.nodes.filter(n => !n.isLocal);
+        if (!peers.length) {
+          this.showToast('No paired peers to ping yet', false);
+          return;
         }
-        // Also exchange packets between peers to show true decentralized mesh
-        if (this.nodes.length > 2) {
-          setTimeout(() => this.addPacket(1, 2, 'sync', {}), 300);
+        if (!window.nexVault?.pingAllPeers) return;
+        this.showToast(`Pinging ${peers.length} peer(s)...`, true);
+        peers.forEach((n, idx) => {
+          setTimeout(() => this.addPacket(0, this.nodes.indexOf(n), 'ping', {}), idx * 80);
+        });
+
+        const res = await window.nexVault.pingAllPeers();
+        const results = res?.results || [];
+        let okCount = 0;
+        let failCount = 0;
+
+        for (const ping of results) {
+          const node = this.findNodeByDeviceId(ping.peerId);
+          const idx = node ? this.nodes.indexOf(node) : -1;
+          if (ping.reachable) {
+            okCount++;
+            this.markPeerOnline(ping.peerId, ping.latencyMs, ping.deviceName);
+            if (idx > 0) this.addPacket(idx, 0, 'pong', { latencyMs: ping.latencyMs });
+            gridLog(`Ping OK: "${node?.name || ping.peerId}" (${ping.latencyMs}ms)`);
+          } else {
+            failCount++;
+            this.markPeerRejected(ping.peerId, ping.reason || 'Unreachable');
+            gridLog(`✕ Ping REJECTED: "${node?.name || ping.peerId}" — ${ping.reason || 'Offline'}`);
+          }
         }
+
+        if (okCount > 0 && failCount === 0) {
+          this.showToast(`✓ ${okCount} peer(s) reachable`, true);
+        } else if (okCount > 0 && failCount > 0) {
+          this.showToast(`${okCount} online · ${failCount} unreachable`, false);
+        } else {
+          this.showToast(`✕ All ${failCount} peer(s) unreachable / offline`, false);
+        }
+        await loadTrustedDevicesUI();
+      },
+
+      async syncMeshNow() {
+        const peers = this.nodes.filter(n => !n.isLocal);
+        if (!peers.length) {
+          this.showToast('No paired peers to sync with', false);
+          return;
+        }
+        const res = await window.nexVault.syncVaultToPeers();
+        const synced = res?.syncedPeers || [];
+        const unreachable = res?.unreachablePeers || [];
+
+        for (const pid of synced) {
+          const node = this.findNodeByDeviceId(pid);
+          if (node) {
+            this.markPeerOnline(pid);
+            this.addPacket(0, this.nodes.indexOf(node), 'sync', {});
+          }
+        }
+        for (const pid of unreachable) {
+          this.markPeerRejected(pid, res?.relayConnected ? 'Peer offline / removed' : 'Relay disconnected');
+        }
+
+        if (synced.length > 0) {
+          this.showToast(`Synced vault with ${synced.length} online peer(s)`, true);
+        } else {
+          this.showToast('✕ Sync failed: no paired peers are online', false);
+        }
+        await listPasswords();
+        await listOTPs();
+        await loadTrustedDevicesUI();
+      },
+
+      simulateVaultSync(syncedPeerIds = null) {
+        const targets = Array.isArray(syncedPeerIds)
+          ? this.nodes.filter(n => !n.isLocal && syncedPeerIds.includes(n.deviceId))
+          : this.nodes.filter(n => !n.isLocal && n.online);
+        targets.forEach((node, idx) => {
+          setTimeout(() => this.addPacket(0, this.nodes.indexOf(node), 'sync', {}), idx * 100);
+        });
       },
 
       handleClick(e) {
@@ -1372,25 +1614,31 @@
         const ins = $('desktop-mesh-inspector');
         if (!ins) return;
         $('d-ins-name').textContent = node.name;
-        $('d-ins-type').textContent = node.isLocal ? 'LOCAL PEER' : 'REMOTE PEER (' + node.type.toUpperCase() + ')';
-        $('d-ins-channel').textContent = node.isLocal ? 'Local Enclave' : (node.status || 'Direct P2P');
-        $('d-ins-latency').textContent = node.isLocal ? '0 ms' : node.latency + ' ms';
-        $('d-ins-safe').textContent = node.safeHours > 48 ? Math.round(node.safeHours / 24) + 'd remaining' : node.safeHours.toFixed(1) + 'h remaining';
-        $('d-ins-dot').style.backgroundColor = node.color;
+        $('d-ins-type').textContent = node.isLocal ? 'LOCAL NODE' : `PEER (${node.type.toUpperCase()})`;
+        $('d-ins-channel').textContent = node.isLocal
+          ? (node.online ? 'Relay Connected' : 'Relay Offline')
+          : (node.online ? 'E2E Relay Tunnel' : (node.rejected ? 'Rejected / Unreachable' : 'Offline'));
+        $('d-ins-channel').style.color = node.online ? 'var(--nv-primary)' : (node.rejected ? '#f87171' : '#64748b');
+        $('d-ins-latency').textContent = node.isLocal
+          ? '0 ms'
+          : (node.online
+            ? (typeof node.latencyMs === 'number' ? `${node.latencyMs} ms` : 'Connected (Ping to measure)')
+            : 'Unreachable');
+        $('d-ins-safe').textContent = node.isLocal
+          ? 'Active Enclave'
+          : (node.online
+            ? 'Reachable Now'
+            : (node.lastSeenAt ? `Last seen ${new Date(node.lastSeenAt).toLocaleTimeString()}` : 'Never seen online'));
+        $('d-ins-dot').style.backgroundColor = node.online ? '#10b981' : (node.rejected ? '#dc2626' : '#475569');
         ins.style.display = 'block';
 
         const btn1w = $('d-btn-extend-1w');
         const btn1m = $('d-btn-extend-1m');
         const btnPrompt = $('d-btn-prompt');
 
-        if (btn1w) btn1w.onclick = () => this.beamExtensionGrant(this.nodes.indexOf(node), '1week');
-        if (btn1m) btn1m.onclick = () => this.beamExtensionGrant(this.nodes.indexOf(node), '1month');
-        if (btnPrompt) btnPrompt.onclick = () => {
-          this.showToast(`🔔 Prompted peer "${node.name}" to check in`);
-          if (node.deviceId && window.electronAPI?.requestPeerToExtend) {
-            window.electronAPI.requestPeerToExtend(node.deviceId, '1week').catch(() => {});
-          }
-        };
+        if (btn1w) btn1w.onclick = () => this.beamExtensionGrant(node.deviceId, '1week');
+        if (btn1m) btn1m.onclick = () => this.beamExtensionGrant(node.deviceId, '1month');
+        if (btnPrompt) btnPrompt.onclick = () => requestPeerToExtendUI(node.deviceId, '1week');
       },
 
       closeInspector() {
@@ -1406,6 +1654,10 @@
       },
 
       handleGrantAck(ack) {
+        const node = this.findNodeByDeviceId(ack?.peerId || ack?.fromDeviceId);
+        if (node) {
+          this.addPacket(this.nodes.indexOf(node), 0, 'ack', {});
+        }
         this.showToast(`✓ Peer confirmed safe period extension applied!`, true);
       },
 
@@ -1425,7 +1677,7 @@
         const rect = this.canvas.getBoundingClientRect();
         const W = rect.width;
         const H = rect.height;
-        if (W <= 0 || H <= 0) return; // Tab is hidden; skip rendering until visible
+        if (W <= 0 || H <= 0) return;
 
         const dpr = window.devicePixelRatio || 1;
         const targetW = Math.round(W * dpr);
@@ -1445,44 +1697,48 @@
         ctx.lineWidth = 1;
         const gridSize = 36;
         for (let x = 0; x < W; x += gridSize) {
-          ctx.beginPath();
-          ctx.moveTo(x, 0);
-          ctx.lineTo(x, H);
-          ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
         }
         for (let y = 0; y < H; y += gridSize) {
-          ctx.beginPath();
-          ctx.moveTo(0, y);
-          ctx.lineTo(W, y);
-          ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
         }
 
-        // Draw true decentralized serverless peer-to-peer mesh links (interconnected, no central host)
-        for (let i = 0; i < this.nodes.length; i++) {
-          for (let j = i + 1; j < this.nodes.length; j++) {
-            const n1 = this.nodes[i];
-            const n2 = this.nodes[j];
-            const x1 = n1.x * W;
-            const y1 = n1.y * H;
-            const x2 = n2.x * W;
-            const y2 = n2.y * H;
+        const local = this.nodes[0];
+        if (!local) return;
+        const lx = local.x * W;
+        const ly = local.y * H;
 
-            // Link line
+        // Draw real links from Local Node to each known peer
+        for (let i = 1; i < this.nodes.length; i++) {
+          const peer = this.nodes[i];
+          const px = peer.x * W;
+          const py = peer.y * H;
+
+          if (peer.online) {
             ctx.beginPath();
-            ctx.moveTo(x1, y1);
-            ctx.lineTo(x2, y2);
-            ctx.strokeStyle = (i === 0 || j === 0) ? 'rgba(16, 185, 129, 0.22)' : 'rgba(14, 165, 233, 0.15)';
-            ctx.lineWidth = 1.5;
+            ctx.moveTo(lx, ly);
+            ctx.lineTo(px, py);
+            ctx.strokeStyle = 'rgba(16, 185, 129, 0.28)';
+            ctx.lineWidth = 1.75;
             ctx.stroke();
 
-            // Animated peer pulse on link
             ctx.beginPath();
             ctx.setLineDash([4, 12]);
             ctx.lineDashOffset = -this.frame * 0.45;
-            ctx.moveTo(x1, y1);
-            ctx.lineTo(x2, y2);
-            ctx.strokeStyle = 'rgba(0, 212, 255, 0.35)';
-            ctx.lineWidth = 1;
+            ctx.moveTo(lx, ly);
+            ctx.lineTo(px, py);
+            ctx.strokeStyle = 'rgba(0, 212, 255, 0.4)';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+            ctx.setLineDash([]);
+          } else {
+            // Dark static broken link for offline or rejected peers
+            ctx.beginPath();
+            ctx.setLineDash([4, 8]);
+            ctx.moveTo(lx, ly);
+            ctx.lineTo(px, py);
+            ctx.strokeStyle = peer.rejected ? 'rgba(153, 27, 27, 0.45)' : 'rgba(71, 85, 105, 0.22)';
+            ctx.lineWidth = 1.25;
             ctx.stroke();
             ctx.setLineDash([]);
           }
@@ -1492,7 +1748,7 @@
         for (let i = this.ripples.length - 1; i >= 0; i--) {
           const r = this.ripples[i];
           r.radius += 1.2;
-          r.alpha -= 0.02;
+          r.alpha -= 0.022;
           if (r.alpha <= 0 || r.radius >= r.maxRadius) {
             this.ripples.splice(i, 1);
             continue;
@@ -1506,7 +1762,28 @@
           ctx.globalAlpha = 1.0;
         }
 
-        // In-flight P2P Packets
+        // Rejection X marks where a probe was blocked/rejected
+        for (let i = this.rejectMarks.length - 1; i >= 0; i--) {
+          const m = this.rejectMarks[i];
+          m.frame++;
+          m.alpha -= 0.015;
+          if (m.alpha <= 0) {
+            this.rejectMarks.splice(i, 1);
+            continue;
+          }
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, m.alpha);
+          ctx.strokeStyle = '#dc2626';
+          ctx.lineWidth = 2.5;
+          const s = 7;
+          ctx.beginPath();
+          ctx.moveTo(m.x - s, m.y - s); ctx.lineTo(m.x + s, m.y + s);
+          ctx.moveTo(m.x + s, m.y - s); ctx.lineTo(m.x - s, m.y + s);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Real In-flight Packets (never fake auto-pong or auto-ack)
         for (let i = this.packets.length - 1; i >= 0; i--) {
           const p = this.packets[i];
           p.progress += p.speed;
@@ -1516,19 +1793,19 @@
           const x2 = p.to.x * W;
           const y2 = p.to.y * H;
 
-          const curX = x1 + (x2 - x1) * p.progress;
-          const curY = y1 + (y2 - y1) * p.progress;
+          const capped = Math.min(p.progress, p.stopAt);
+          const curX = x1 + (x2 - x1) * capped;
+          const curY = y1 + (y2 - y1) * capped;
 
           p.tail.push({ x: curX, y: curY });
-          if (p.tail.length > 12) p.tail.shift();
+          if (p.tail.length > 10) p.tail.shift();
 
           for (let t = 0; t < p.tail.length; t++) {
             const pt = p.tail[t];
-            const alpha = (t / p.tail.length) * 0.7;
             ctx.beginPath();
             ctx.arc(pt.x, pt.y, p.size * (t / p.tail.length), 0, Math.PI * 2);
             ctx.fillStyle = p.color;
-            ctx.globalAlpha = alpha;
+            ctx.globalAlpha = (t / p.tail.length) * 0.65;
             ctx.fill();
           }
           ctx.globalAlpha = 1.0;
@@ -1537,34 +1814,29 @@
           ctx.arc(curX, curY, p.size, 0, Math.PI * 2);
           ctx.fillStyle = p.color;
           ctx.shadowColor = p.color;
-          ctx.shadowBlur = 14;
+          ctx.shadowBlur = p.type === 'rejected' ? 8 : 14;
           ctx.fill();
           ctx.shadowBlur = 0;
 
-          if (p.progress >= 1.0) {
-            this.addRipple(x2, y2, p.color);
-            if (p.type === 'extension-grant') {
-              this.showToast(`✓ Safe Period extended for peer "${p.to.name}" (${p.payload.durLabel})!`);
-              p.to.safeHours += p.payload.duration === '1week' ? 168 : 720;
-              this.packets.push({
-                from: p.to, to: p.from, progress: 0, speed: 0.025, type: 'ack', size: 4, color: '#34d399', tail: []
-              });
-            } else if (p.type === 'ping') {
-              this.packets.push({
-                from: p.to, to: p.from, progress: 0, speed: 0.03, type: 'pong', size: 3, color: '#0ea5e9', tail: []
-              });
+          if (p.progress >= p.stopAt) {
+            if (p.type === 'rejected') {
+              this.addRipple(curX, curY, '#991b1b');
+              this.addRejectMark(curX, curY);
+            } else {
+              this.addRipple(x2, y2, p.color);
             }
             this.packets.splice(i, 1);
           }
         }
 
-        // Render Peer Nodes (Serverless equal peers)
+        // Render Nodes (Live glowing vs Dark offline/rejected)
         for (const node of this.nodes) {
           const nx = node.x * W;
           const ny = node.y * H;
-          const isSelected = this.selectedNode === node;
+          const isSelected = this.selectedNode?.deviceId === node.deviceId;
+          const isDark = !node.isLocal && !node.online;
 
-          if (node.isLocal) {
+          if (node.isLocal && node.online) {
             const pulse = Math.sin(this.frame * 0.05) * 5;
             ctx.beginPath();
             ctx.arc(nx, ny, 30 + pulse, 0, Math.PI * 2);
@@ -1574,47 +1846,82 @@
 
           if (isSelected) {
             ctx.beginPath();
-            ctx.arc(nx, ny, 26, 0, Math.PI * 2);
-            ctx.strokeStyle = node.color;
+            ctx.arc(nx, ny, 27, 0, Math.PI * 2);
+            ctx.strokeStyle = isDark ? (node.rejected ? '#dc2626' : '#64748b') : node.color;
             ctx.lineWidth = 2;
             ctx.stroke();
           }
 
           ctx.beginPath();
-          ctx.arc(nx, ny, 20, 0, Math.PI * 2);
-          ctx.fillStyle = '#0f172a';
-          ctx.shadowColor = node.color;
-          ctx.shadowBlur = node.isLocal ? 16 : 8;
+          ctx.arc(nx, ny, 21, 0, Math.PI * 2);
+          if (isDark) {
+            ctx.fillStyle = node.rejected ? '#0d0608' : '#06080d';
+            ctx.shadowBlur = 0;
+          } else {
+            ctx.fillStyle = '#0f172a';
+            ctx.shadowColor = node.color;
+            ctx.shadowBlur = node.isLocal ? 16 : 10;
+          }
           ctx.fill();
           ctx.shadowBlur = 0;
 
-          ctx.strokeStyle = node.color;
-          ctx.lineWidth = node.isLocal ? 2.5 : 1.5;
+          ctx.strokeStyle = isDark ? (node.rejected ? '#7f1d1d' : '#1e293b') : node.color;
+          ctx.lineWidth = node.isLocal ? 2.5 : (isDark ? 1.5 : 2);
           ctx.stroke();
 
-          ctx.font = '15px sans-serif';
+          ctx.save();
+          ctx.globalAlpha = isDark ? 0.35 : 1.0;
+          ctx.font = 'bold 10px monospace';
+          ctx.fillStyle = isDark ? '#94a3b8' : '#ffffff';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText(node.icon, nx, ny);
+          ctx.restore();
+
+          // Dark rejection badge on top-right of unreachable peer
+          if (isDark && node.rejected) {
+            ctx.beginPath();
+            ctx.arc(nx + 15, ny - 15, 7, 0, Math.PI * 2);
+            ctx.fillStyle = '#450a0a';
+            ctx.fill();
+            ctx.strokeStyle = '#dc2626';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+            ctx.font = 'bold 9px sans-serif';
+            ctx.fillStyle = '#f87171';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('✕', nx + 15, ny - 14.5);
+          }
 
           ctx.font = '11px -apple-system, sans-serif';
-          ctx.fillStyle = '#ffffff';
-          ctx.fillText(node.name, nx, ny + 32);
+          ctx.fillStyle = isDark ? 'rgba(148, 163, 184, 0.5)' : '#ffffff';
+          ctx.textAlign = 'center';
+          ctx.fillText(node.name, nx, ny + 33);
 
           ctx.font = '9px monospace';
-          ctx.fillStyle = node.color;
-          const sub = node.isLocal ? '● LOCAL PEER' : `● ${node.latency}ms P2P`;
-          ctx.fillText(sub, nx, ny + 44);
+          if (node.isLocal) {
+            ctx.fillStyle = node.online ? '#10b981' : '#64748b';
+            ctx.fillText(node.online ? '● LOCAL (ONLINE)' : '○ LOCAL (OFFLINE)', nx, ny + 45);
+          } else if (node.online) {
+            ctx.fillStyle = '#10b981';
+            const sub = typeof node.latencyMs === 'number' ? `● ${node.latencyMs}ms · ONLINE` : '● ONLINE · E2E';
+            ctx.fillText(sub, nx, ny + 45);
+          } else if (node.rejected) {
+            ctx.fillStyle = '#dc2626';
+            ctx.fillText('✕ UNREACHABLE', nx, ny + 45);
+          } else {
+            ctx.fillStyle = '#475569';
+            ctx.fillText('○ OFFLINE', nx, ny + 45);
+          }
         }
 
-        // Periodically trigger background serverless peer sync packets
-        if (this.frame % 150 === 0 && this.packets.length < 4 && this.nodes.length > 1) {
-          const fromIdx = Math.floor(Math.random() * this.nodes.length);
-          let toIdx = Math.floor(Math.random() * this.nodes.length);
-          while (toIdx === fromIdx) {
-            toIdx = Math.floor(Math.random() * this.nodes.length);
-          }
-          this.addPacket(fromIdx, toIdx, 'heartbeat', {});
+        // Empty-state hint when no peers exist
+        if (this.nodes.length === 1) {
+          ctx.font = '11px -apple-system, sans-serif';
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
+          ctx.textAlign = 'center';
+          ctx.fillText('No peers linked yet — connect Mobile or another Desktop to this relay room', W / 2, H - 22);
         }
       }
     };
@@ -2087,11 +2394,31 @@
         window.nexVault.onPeerJoined((peer) => {
           loadTrustedDevicesUI();
           if (shouldLogMeshConnection(peer)) {
-            gridLog(`Peer joined: ${peer.deviceName || 'Peer'} (${peer.deviceId})`);
+            gridLog(`Peer online: ${peer.deviceName || 'Peer'} (${peer.deviceId})`);
             if (typeof desktopMeshVisualizer !== 'undefined') {
-              desktopMeshVisualizer.showToast(`Peer linked: ${peer.deviceName || 'Peer'}`);
+              desktopMeshVisualizer.showToast(`Peer online: ${peer.deviceName || 'Peer'}`, true);
             }
           }
+        });
+      }
+      if (window.nexVault.onPeerLeft) {
+        window.nexVault.onPeerLeft((peerId) => {
+          if (peerId) loggedMeshPeers.delete(peerId);
+          loggedMeshPeers.delete('mobile-mesh-companion');
+          gridLog(`Peer went offline: ${peerId}`);
+          if (typeof desktopMeshVisualizer !== 'undefined') {
+            desktopMeshVisualizer.markPeerOffline(peerId, 'Peer disconnected');
+            desktopMeshVisualizer.showToast(`Peer went offline`, false);
+          }
+          loadTrustedDevicesUI();
+        });
+      }
+      if (window.nexVault.onPeerUnreachable) {
+        window.nexVault.onPeerUnreachable(({ peerId, reason }) => {
+          if (typeof desktopMeshVisualizer !== 'undefined') {
+            desktopMeshVisualizer.markPeerRejected(peerId, reason || 'Peer offline or removed');
+          }
+          loadTrustedDevicesUI();
         });
       }
       if (window.nexVault.onPeerPaired) {
@@ -2100,7 +2427,7 @@
           if (shouldLogMeshConnection({ deviceId: peerId, deviceName })) {
             gridLog(`Device paired: "${deviceName}" (${peerId})`);
             if (typeof desktopMeshVisualizer !== 'undefined') {
-              desktopMeshVisualizer.showToast(`Peer linked to mesh: "${deviceName}"`);
+              desktopMeshVisualizer.showToast(`Peer linked to mesh: "${deviceName}"`, true);
             }
           }
         });
@@ -2117,10 +2444,14 @@
         });
       }
       if (window.nexVault.onVaultSyncedToPeers) {
-        window.nexVault.onVaultSyncedToPeers(({ count }) => {
-          gridLog(`Broadcasted updated credentials to ${count} mesh peer(s).`);
-          if (typeof desktopMeshVisualizer !== 'undefined') {
-            desktopMeshVisualizer.simulateVaultSync();
+        window.nexVault.onVaultSyncedToPeers(({ count, syncedPeers, unreachablePeers }) => {
+          if (count > 0) {
+            gridLog(`Synchronized encrypted vault with ${count} online peer(s).`);
+            if (typeof desktopMeshVisualizer !== 'undefined') {
+              desktopMeshVisualizer.simulateVaultSync(syncedPeers);
+            }
+          } else if (Array.isArray(unreachablePeers) && unreachablePeers.length > 0) {
+            gridLog(`Saved locally (${unreachablePeers.length} paired peer(s) currently offline).`);
           }
         });
       }
@@ -2139,7 +2470,12 @@
                 gridLog('Active peers in mesh: ' + newPeers.map(p => p.deviceName || p.deviceId).join(', '));
               }
             }
+          } else {
+            $('grid-badge').innerHTML = '<span class="dot" style="background: #64748b;"></span>offline';
+            $('grid-status-pill').textContent = 'Offline';
+            loggedMeshPeers.clear();
           }
+          loadTrustedDevicesUI();
         });
       }
       if (window.nexVault.onPeerRequestsApproval) {

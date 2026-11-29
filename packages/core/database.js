@@ -251,6 +251,27 @@ class NexVaultDatabase {
   }
 
   /**
+   * Exact normalized-domain + username lookup so CRUD and multi-leader sync
+   * never overwrite unrelated services (e.g. x.com vs netflix.com, mail.com vs gmail.com).
+   */
+  getPasswordExact(userId, serviceName, username = '') {
+    if (!serviceName) return null;
+    const targetDomain = this.normalizeDomain(serviceName);
+    const targetUser = String(username || '').trim().toLowerCase();
+    const rows = this.getDb().prepare(`
+      SELECT id, username, password_hash, iv, encrypted_data, service_name, updated_at, created_at, logical_counter, peer_id, otp_secret
+      FROM passwords
+      WHERE user_id = ?
+    `).all(userId);
+    if (!Array.isArray(rows)) return null;
+    return rows.find(r => {
+      if (this.normalizeDomain(r.service_name) !== targetDomain) return false;
+      const rUser = String(r.username || '').trim().toLowerCase();
+      return rUser === targetUser;
+    }) || null;
+  }
+
+  /**
    * Add or update password for user (preserves distinct accounts for the same service)
    */
   addPassword(userId, serviceName, passwordPlainText, encryptionKey, username = '', updatedAt = Date.now(), logicalCounter = 0, peerId = '', otpSecret = '') {
@@ -261,7 +282,7 @@ class NexVaultDatabase {
     const clean = this.normalizeDomain(serviceName);
     const cleanUser = String(username || '').trim();
 
-    const existing = this.getPassword(userId, serviceName, cleanUser);
+    const existing = this.getPasswordExact(userId, serviceName, cleanUser);
     const nextCounter = logicalCounter > 0 ? Number(logicalCounter) : ((existing?.logical_counter || 0) + 1);
     const effectivePeerId = peerId || existing?.peer_id || '';
     const effectiveOtpSecret = otpSecret || existing?.otp_secret || '';
@@ -292,6 +313,24 @@ class NexVaultDatabase {
   }
 
   /**
+   * Removes matching password row(s) without creating a new synthetic tombstone
+   * (used during sync reconciliation after tombstones have already been persisted).
+   */
+  removePasswordRow(userId, serviceName, username = '') {
+    if (!serviceName) return;
+    const targetDomain = this.normalizeDomain(serviceName);
+    const cleanUser = String(username || '').trim().toLowerCase();
+    const rows = this.getDb().prepare('SELECT id, service_name, username FROM passwords WHERE user_id = ?').all(userId);
+    if (!Array.isArray(rows)) return;
+    const delStmt = this.getDb().prepare('DELETE FROM passwords WHERE id = ?');
+    for (const r of rows) {
+      if (this.normalizeDomain(r.service_name) !== targetDomain) continue;
+      if (cleanUser && String(r.username || '').trim().toLowerCase() !== cleanUser) continue;
+      delStmt.run(r.id);
+    }
+  }
+
+  /**
    * Delete password for user and service with timestamp and logical clock
    */
   deletePassword(userId, serviceName, username = '', deletedAt = Date.now(), logicalCounter = 0, peerId = '') {
@@ -299,32 +338,11 @@ class NexVaultDatabase {
     const effectiveDeletedAt = Number(deletedAt) || Date.now();
     const raw = String(serviceName).trim();
     const clean = this.normalizeDomain(raw);
-    const baseName = clean.includes('.') ? clean.split('.')[0] : clean;
     const cleanUser = String(username || '').trim();
-    const existing = this.getPassword(userId, serviceName, cleanUser);
+    const existing = this.getPasswordExact(userId, serviceName, cleanUser);
     const nextCounter = logicalCounter > 0 ? Number(logicalCounter) : ((existing?.logical_counter || 0) + 1);
 
-    if (cleanUser) {
-      this.getDb().prepare(`
-        DELETE FROM passwords 
-        WHERE user_id = ? AND (
-          LOWER(TRIM(service_name)) = LOWER(?)
-          OR LOWER(TRIM(service_name)) = LOWER(?)
-          OR LOWER(TRIM(service_name)) = LOWER(?)
-          OR LOWER(service_name) LIKE '%' || LOWER(?) || '%'
-        ) AND LOWER(TRIM(username)) = LOWER(?)
-      `).run(userId, raw, clean, baseName, clean, cleanUser);
-    } else {
-      this.getDb().prepare(`
-        DELETE FROM passwords 
-        WHERE user_id = ? AND (
-          LOWER(TRIM(service_name)) = LOWER(?)
-          OR LOWER(TRIM(service_name)) = LOWER(?)
-          OR LOWER(TRIM(service_name)) = LOWER(?)
-          OR LOWER(service_name) LIKE '%' || LOWER(?) || '%'
-        )
-      `).run(userId, raw, clean, baseName, clean);
-    }
+    this.removePasswordRow(userId, serviceName, cleanUser);
 
     try {
       this.getDb().prepare(`
@@ -351,12 +369,13 @@ class NexVaultDatabase {
   /**
    * Delete all passwords for a user and record tombstones
    */
-  deleteAllPasswords(userId, deletedAt = Date.now()) {
+  deleteAllPasswords(userId, deletedAt = Date.now(), peerId = '') {
     const effectiveDeletedAt = Number(deletedAt) || Date.now();
     const rows = this.getPasswords(userId) || [];
     for (const r of rows) {
       if (r.service_name) {
-        this.recordTombstone(userId, r.service_name, 'password', effectiveDeletedAt);
+        const nextCounter = (Number(r.logical_counter) || 0) + 1;
+        this.recordTombstone(userId, r.service_name, 'password', effectiveDeletedAt, nextCounter, peerId);
       }
     }
     this.getDb().prepare('DELETE FROM passwords WHERE user_id = ?').run(userId);
@@ -366,13 +385,14 @@ class NexVaultDatabase {
   /**
    * Delete all OTP secrets for a user and record tombstones
    */
-  deleteAllOtpSecrets(userId, deletedAt = Date.now()) {
+  deleteAllOtpSecrets(userId, deletedAt = Date.now(), peerId = '') {
     const effectiveDeletedAt = Number(deletedAt) || Date.now();
     const rows = this.getOtpSecrets(userId) || [];
     for (const r of rows) {
       const name = r.service_name || r.otp_type;
       if (name) {
-        this.recordTombstone(userId, name, 'otp', effectiveDeletedAt);
+        const nextCounter = (Number(r.logical_counter) || 0) + 1;
+        this.recordTombstone(userId, name, 'otp', effectiveDeletedAt, nextCounter, peerId);
       }
     }
     this.getDb().prepare('DELETE FROM otp_secrets WHERE user_id = ?').run(userId);
@@ -382,10 +402,10 @@ class NexVaultDatabase {
   /**
    * Delete all passwords and OTPs for a user
    */
-  deleteAll(userId, deletedAt = Date.now()) {
+  deleteAll(userId, deletedAt = Date.now(), peerId = '') {
     const effectiveDeletedAt = Number(deletedAt) || Date.now();
-    const pwResult = this.deleteAllPasswords(userId, effectiveDeletedAt);
-    const otpResult = this.deleteAllOtpSecrets(userId, effectiveDeletedAt);
+    const pwResult = this.deleteAllPasswords(userId, effectiveDeletedAt, peerId);
+    const otpResult = this.deleteAllOtpSecrets(userId, effectiveDeletedAt, peerId);
     return {
       passwordsCount: pwResult.count,
       otpsCount: otpResult.count,
@@ -548,38 +568,53 @@ class NexVaultDatabase {
   }
 
   /**
-   * Delete OTP secret by service with timestamp
+   * Removes matching OTP row(s) without creating a new synthetic tombstone.
    */
-  deleteOtpSecret(userId, serviceName, deletedAt = Date.now()) {
+  removeOtpRow(userId, serviceName) {
+    if (!serviceName) return;
+    const targetDomain = this.normalizeDomain(serviceName);
+    const rows = this.getDb().prepare('SELECT id, service_name, otp_type FROM otp_secrets WHERE user_id = ?').all(userId);
+    if (!Array.isArray(rows)) return;
+    const delStmt = this.getDb().prepare('DELETE FROM otp_secrets WHERE id = ?');
+    for (const r of rows) {
+      const name = r.service_name || r.otp_type || '';
+      if (this.normalizeDomain(name) === targetDomain) {
+        delStmt.run(r.id);
+      }
+    }
+  }
+
+  /**
+   * Delete OTP secret by service with timestamp and logical clock
+   */
+  deleteOtpSecret(userId, serviceName, deletedAt = Date.now(), logicalCounter = 0, peerId = '') {
     if (!serviceName) return;
     const effectiveDeletedAt = Number(deletedAt) || Date.now();
     const raw = String(serviceName).trim();
     const clean = this.normalizeDomain(raw);
-    const baseName = clean.includes('.') ? clean.split('.')[0] : clean;
+    const existing = this.getOtpSecretByService(userId, serviceName);
+    const nextCounter = logicalCounter > 0 ? Number(logicalCounter) : ((existing?.logical_counter || 0) + 1);
 
-    this.getDb().prepare(`
-      DELETE FROM otp_secrets 
-      WHERE user_id = ? AND (
-        LOWER(TRIM(service_name)) = LOWER(?)
-        OR LOWER(TRIM(service_name)) = LOWER(?)
-        OR LOWER(TRIM(service_name)) = LOWER(?)
-        OR LOWER(TRIM(otp_type)) = LOWER(?)
-        OR LOWER(service_name) LIKE '%' || LOWER(?) || '%'
-      )
-    `).run(userId, raw, clean, baseName, raw, clean);
+    this.removeOtpRow(userId, serviceName);
 
     try {
       this.getDb().prepare(`
-        INSERT INTO deleted_records (user_id, service_name, item_type, deleted_at)
-        VALUES (?, LOWER(TRIM(?)), 'otp', ?)
-        ON CONFLICT(user_id, service_name, item_type) DO UPDATE SET deleted_at = MAX(deleted_records.deleted_at, excluded.deleted_at)
-      `).run(userId, clean, effectiveDeletedAt);
+        INSERT INTO deleted_records (user_id, service_name, item_type, deleted_at, logical_counter, peer_id)
+        VALUES (?, LOWER(TRIM(?)), 'otp', ?, ?, ?)
+        ON CONFLICT(user_id, service_name, item_type) DO UPDATE SET
+          deleted_at = MAX(deleted_records.deleted_at, excluded.deleted_at),
+          logical_counter = MAX(deleted_records.logical_counter, excluded.logical_counter),
+          peer_id = excluded.peer_id
+      `).run(userId, clean, effectiveDeletedAt, nextCounter, peerId);
       if (raw.toLowerCase() !== clean) {
         this.getDb().prepare(`
-          INSERT INTO deleted_records (user_id, service_name, item_type, deleted_at)
-          VALUES (?, LOWER(TRIM(?)), 'otp', ?)
-          ON CONFLICT(user_id, service_name, item_type) DO UPDATE SET deleted_at = MAX(deleted_records.deleted_at, excluded.deleted_at)
-        `).run(userId, raw, effectiveDeletedAt);
+          INSERT INTO deleted_records (user_id, service_name, item_type, deleted_at, logical_counter, peer_id)
+          VALUES (?, LOWER(TRIM(?)), 'otp', ?, ?, ?)
+          ON CONFLICT(user_id, service_name, item_type) DO UPDATE SET
+            deleted_at = MAX(deleted_records.deleted_at, excluded.deleted_at),
+            logical_counter = MAX(deleted_records.logical_counter, excluded.logical_counter),
+            peer_id = excluded.peer_id
+        `).run(userId, raw.toLowerCase(), effectiveDeletedAt, nextCounter, peerId);
       }
     } catch {}
   }
@@ -603,7 +638,7 @@ class NexVaultDatabase {
   /**
    * Add or update OTP secret for user
    */
-  addOtpSecret(userId, arg2, arg3, arg4, arg5, arg6) {
+  addOtpSecret(userId, arg2, arg3, arg4, arg5, arg6, logicalCounter = 0, peerId = '') {
     let serviceName = 'Default';
     let otpType = 'TOTP';
     let secretPlainText = '';
@@ -641,17 +676,20 @@ class NexVaultDatabase {
     const clean = this.normalizeDomain(serviceName);
     
     const existing = this.getOtpSecretByService(userId, serviceName);
+    const nextCounter = logicalCounter > 0 ? Number(logicalCounter) : ((existing?.logical_counter || 0) + 1);
+    const effectivePeerId = peerId || existing?.peer_id || '';
+
     if (existing && existing.id) {
       this.getDb().prepare(`
         UPDATE otp_secrets 
-        SET service_name = ?, otp_type = ?, secret = ?, iv = ?, encrypted_data = ?, updated_at = ?, created_at = CURRENT_TIMESTAMP
+        SET service_name = ?, otp_type = ?, secret = ?, iv = ?, encrypted_data = ?, updated_at = ?, logical_counter = ?, peer_id = ?, created_at = CURRENT_TIMESTAMP
         WHERE id = ?
-      `).run(serviceName, otpType, this.hashWithSalt(secretPlainText, iv), iv, encryptedData, effectiveUpdatedAt, existing.id);
+      `).run(serviceName, otpType, this.hashWithSalt(secretPlainText, iv), iv, encryptedData, effectiveUpdatedAt, nextCounter, effectivePeerId, existing.id);
     } else {
       this.getDb().prepare(`
-        INSERT INTO otp_secrets (user_id, service_name, otp_type, secret, iv, encrypted_data, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-      `).run(userId, serviceName, otpType, this.hashWithSalt(secretPlainText, iv), iv, encryptedData, effectiveUpdatedAt);
+        INSERT INTO otp_secrets (user_id, service_name, otp_type, secret, iv, encrypted_data, updated_at, logical_counter, peer_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(userId, serviceName, otpType, this.hashWithSalt(secretPlainText, iv), iv, encryptedData, effectiveUpdatedAt, nextCounter, effectivePeerId);
     }
 
     // Clear any tombstone for this OTP service older than or equal to this update
@@ -662,16 +700,16 @@ class NexVaultDatabase {
           LOWER(TRIM(service_name)) = LOWER(?) 
           OR LOWER(TRIM(service_name)) = LOWER(?)
           OR LOWER(TRIM(service_name)) = LOWER(?)
-        ) AND deleted_at <= ?
-      `).run(userId, serviceName.trim(), clean, otpType.trim(), effectiveUpdatedAt);
+        ) AND (logical_counter < ? OR (logical_counter = ? AND deleted_at <= ?))
+      `).run(userId, serviceName.trim(), clean, otpType.trim(), nextCounter, nextCounter, effectiveUpdatedAt);
     } catch {}
   }
 
   /**
    * Compatibility alias for addOtpSecret
    */
-  addOTP(userId, serviceName, secretPlainText, encryptionKey, updatedAt = Date.now()) {
-    return this.addOtpSecret(userId, serviceName, 'TOTP', secretPlainText, encryptionKey, updatedAt);
+  addOTP(userId, serviceName, secretPlainText, encryptionKey, updatedAt = Date.now(), logicalCounter = 0, peerId = '') {
+    return this.addOtpSecret(userId, serviceName, 'TOTP', secretPlainText, encryptionKey, updatedAt, logicalCounter, peerId);
   }
 
   /**

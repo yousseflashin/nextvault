@@ -231,24 +231,118 @@ function approvePairing(peerId, publicKey, deviceName) {
   }
 }
 
+function getLocalDeviceId() {
+  return nexGrid.deviceId || nexVaultSecurity.store.get('device.publicKey') || 'desktop-node';
+}
+
+function getAllKnownPeerIds() {
+  const ids = new Set();
+  for (const d of getTrustedDevices()) {
+    if (d && d.deviceId && d.deviceId !== getLocalDeviceId()) {
+      ids.add(d.deviceId);
+    }
+  }
+  if (nexGrid.connectedRelayPeers) {
+    for (const peerId of nexGrid.connectedRelayPeers.keys()) {
+      if (peerId && peerId !== getLocalDeviceId()) {
+        ids.add(peerId);
+      }
+    }
+  }
+  return Array.from(ids);
+}
+
+function buildMeshStatus() {
+  const relayConnected = nexGrid.isRelayConnected();
+  const localDeviceId = getLocalDeviceId();
+  const peerMap = new Map();
+
+  for (const dev of getTrustedDevices()) {
+    if (!dev || !dev.deviceId || dev.deviceId === localDeviceId) continue;
+    const live = relayConnected ? nexGrid.connectedRelayPeers.get(dev.deviceId) : null;
+    const latInfo = nexGrid.peerLatencies.get(dev.deviceId);
+    const online = Boolean(live);
+    const rejected = !online && Boolean(latInfo && latInfo.reachable === false && latInfo.rejectReason);
+    peerMap.set(dev.deviceId, {
+      deviceId: dev.deviceId,
+      deviceName: (live && live.deviceName) || dev.deviceName || 'NexVault Peer',
+      publicKey: (live && live.publicKey) || dev.publicKey || null,
+      pairedAt: dev.pairedAt || null,
+      lastSeenAt: online ? new Date().toISOString() : (dev.lastSeenAt || null),
+      online,
+      rejected,
+      rejectReason: online ? null : (latInfo?.rejectReason || (relayConnected ? 'Peer offline' : 'Relay disconnected')),
+      latencyMs: online && typeof latInfo?.latencyMs === 'number' ? latInfo.latencyMs : null,
+      channel: online ? 'E2E Relay Tunnel' : 'Offline / Unreachable'
+    });
+  }
+
+  if (relayConnected && nexGrid.connectedRelayPeers) {
+    for (const [peerId, live] of nexGrid.connectedRelayPeers.entries()) {
+      if (!peerId || peerId === localDeviceId || peerMap.has(peerId)) continue;
+      const latInfo = nexGrid.peerLatencies.get(peerId);
+      peerMap.set(peerId, {
+        deviceId: peerId,
+        deviceName: live.deviceName || 'Mesh Peer',
+        publicKey: live.publicKey || null,
+        pairedAt: null,
+        lastSeenAt: new Date().toISOString(),
+        online: true,
+        rejected: false,
+        rejectReason: null,
+        latencyMs: typeof latInfo?.latencyMs === 'number' ? latInfo.latencyMs : null,
+        channel: 'E2E Relay Tunnel'
+      });
+    }
+  }
+
+  return {
+    relayConnected,
+    relayUrl: nexGrid.relayUrl,
+    localDeviceId,
+    localDeviceName: nexGrid.deviceName || 'NextVault Desktop Mesh Node',
+    peers: Array.from(peerMap.values())
+  };
+}
+
 function syncVaultToPeer(peerId, options = {}) {
   try {
-    if (!peerId) return;
+    if (!peerId || peerId === getLocalDeviceId()) {
+      return { sent: false, reachable: false, reason: 'Invalid peer ID' };
+    }
     const context = nexVaultSecurity.getUserContext();
     if (!context) {
       console.warn(`[Desktop] syncVaultToPeer: User not authenticated / vault locked.`);
-      return;
+      return { sent: false, reachable: false, reason: 'Vault is locked' };
     }
 
-    // Ensure remote public key is registered in nexGrid
+    const webrtcOpen = Boolean(nexGrid.peers.get(peerId)?.dataChannel?.readyState === 'open');
+    const relayOnline = nexGrid.isPeerOnline(peerId);
+    if (!webrtcOpen && !relayOnline) {
+      if (options.reportUnreachable && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('peer-unreachable', {
+          peerId,
+          reason: nexGrid.isRelayConnected() ? 'Peer is offline or removed' : 'Relay is not connected'
+        });
+      }
+      return {
+        sent: false,
+        reachable: false,
+        reason: nexGrid.isRelayConnected() ? 'Peer is offline or removed' : 'Relay is not connected'
+      };
+    }
+
+    // Prefer live X25519 key from relay room over potentially stale persisted key
+    const livePeer = nexGrid.connectedRelayPeers.get(peerId);
     const trustedList = getTrustedDevices();
     const matchedDev = trustedList.find(d => d.deviceId === peerId);
-    if (matchedDev?.publicKey) {
-      nexGrid.setPeerPublicKey(peerId, matchedDev.publicKey);
+    const activePubKey = livePeer?.publicKey || matchedDev?.publicKey;
+    if (activePubKey) {
+      nexGrid.setPeerPublicKey(peerId, activePubKey);
     }
 
     const payload = desktopVaultService.getSyncPayload();
-    if (!payload) return;
+    if (!payload) return { sent: false, reachable: true, reason: 'No sync payload available' };
 
     nexGrid.sendSecureMessage(peerId, {
       type: 'vault-sync',
@@ -258,33 +352,39 @@ function syncVaultToPeer(peerId, options = {}) {
         isReply: Boolean(options?.isReply)
       }
     });
+
+    if (options.requestPeerState) {
+      try {
+        nexGrid.sendSecureMessage(peerId, {
+          type: 'vault-sync-request',
+          fromDeviceId: getLocalDeviceId(),
+          fromDeviceName: nexGrid.deviceName || 'NextVault Desktop Mesh Node',
+          publicKey: nexGrid.localKeyPairs.get(nexGrid.deviceId)?.publicKey
+        });
+      } catch {}
+    }
+
     console.log(`[Desktop] Successfully synchronized vault (${payload.passwords.length} passwords, ${payload.otps.length} OTPs, ${payload.deleted.length} tombstones, isReply=${Boolean(options?.isReply)}) to peer: ${peerId}`);
+    return { sent: true, reachable: true };
   } catch (err) {
     console.error(`[Desktop] Error syncing vault to peer "${peerId}":`, err);
+    return { sent: false, reachable: false, reason: err.message };
   }
 }
 
 function broadcastCredentialDeleted(itemType, service, deletedAt = Date.now(), username = '') {
   try {
-    const targetPeerIds = new Set();
-    const list = getTrustedDevices();
-    for (const d of list) {
-      if (d.deviceId) targetPeerIds.add(d.deviceId);
-    }
-    for (const p of trustedPeers) {
-      if (p && typeof p === 'string' && !p.includes('=') && !p.includes('/')) {
-        targetPeerIds.add(p);
-      }
-    }
-    if (nexGrid.connectedRelayPeers) {
-      for (const [peerId] of nexGrid.connectedRelayPeers.entries()) {
-        if (peerId && peerId !== nexGrid.deviceId) {
-          targetPeerIds.add(peerId);
+    const onlinePeerIds = new Set();
+    if (nexGrid.isRelayConnected() && nexGrid.connectedRelayPeers) {
+      for (const [peerId, peer] of nexGrid.connectedRelayPeers.entries()) {
+        if (peerId && peerId !== getLocalDeviceId()) {
+          onlinePeerIds.add(peerId);
+          if (peer?.publicKey) nexGrid.setPeerPublicKey(peerId, peer.publicKey);
         }
       }
     }
     const effectiveDeletedAt = Number(deletedAt) || Date.now();
-    for (const pid of targetPeerIds) {
+    for (const pid of onlinePeerIds) {
       try {
         nexGrid.sendSecureMessage(pid, {
           type: 'credential-deleted',
@@ -299,23 +399,7 @@ function broadcastCredentialDeleted(itemType, service, deletedAt = Date.now(), u
       }
     }
 
-    // Also broadcast to entire authenticated room via relay so any connected peer receives it immediately
-    if (nexGrid.relaySocket && nexGrid.relaySocket.readyState === 1) {
-      try {
-        nexGrid.sendRelaySignal('*', {
-          type: 'credential-deleted',
-          itemType,
-          service,
-          username: username || '',
-          deletedAt: effectiveDeletedAt,
-          timestamp: effectiveDeletedAt
-        });
-      } catch (err) {
-        console.warn('[Desktop] Failed to broadcast deletion to relay room:', err.message);
-      }
-    }
-
-    console.log(`[Desktop] Broadcasted deletion of ${itemType} "${service}" (${username || 'all'}) to ${targetPeerIds.size} peer(s) + room`);
+    console.log(`[Desktop] Broadcasted deletion of ${itemType} "${service}" (${username || 'all'}) to ${onlinePeerIds.size} online peer(s)`);
   } catch (err) {
     console.error('[Desktop] Failed to broadcast deletion:', err);
   }
@@ -323,95 +407,61 @@ function broadcastCredentialDeleted(itemType, service, deletedAt = Date.now(), u
 
 function broadcastVaultToPeers(options = {}) {
   try {
-    const targetPeerIds = new Set();
-    const list = getTrustedDevices();
-    for (const d of list) {
-      if (d.deviceId) {
-        targetPeerIds.add(d.deviceId);
-        if (d.publicKey) nexGrid.setPeerPublicKey(d.deviceId, d.publicKey);
-      }
-    }
-    for (const p of trustedPeers) {
-      if (p && typeof p === 'string' && !p.includes('=') && !p.includes('/')) {
-        targetPeerIds.add(p);
-      }
-    }
-    // Automatically include all active peers connected in the same authenticated mesh room
-    if (nexGrid.connectedRelayPeers) {
+    const relayConnected = nexGrid.isRelayConnected();
+    const onlinePeerIds = new Set();
+    if (relayConnected && nexGrid.connectedRelayPeers) {
       for (const [peerId, peer] of nexGrid.connectedRelayPeers.entries()) {
-        if (peerId && peerId !== nexGrid.deviceId) {
-          targetPeerIds.add(peerId);
-          if (peer.publicKey) nexGrid.setPeerPublicKey(peerId, peer.publicKey);
-          trustedPeers.add(peerId);
+        if (peerId && peerId !== getLocalDeviceId()) {
+          onlinePeerIds.add(peerId);
+          if (peer?.publicKey) nexGrid.setPeerPublicKey(peerId, peer.publicKey);
         }
       }
     }
-
-    for (const pid of targetPeerIds) {
-      try {
-        syncVaultToPeer(pid, options);
-      } catch (err) {
-        console.warn(`[Desktop] Failed to sync vault to peer ${pid}:`, err.message);
+    for (const [peerId, peer] of nexGrid.peers.entries()) {
+      if (peer?.dataChannel?.readyState === 'open' && peerId !== getLocalDeviceId()) {
+        onlinePeerIds.add(peerId);
       }
     }
 
-    // Also broadcast full vault state to all peers in room via relay
-    if (nexGrid.relaySocket && nexGrid.relaySocket.readyState === 1) {
-      try {
-        const context = nexVaultSecurity.getUserContext();
-        if (context) {
-          const user = nexVaultDatabase.getUser(context.username);
-          if (user) {
-            const rawPasswords = nexVaultDatabase.getPasswords(user.id) || [];
-            const decryptedPasswords = [];
-            for (const p of rawPasswords) {
-              try {
-                const credential = nexVaultDatabase.decryptData(p.encrypted_data, context.encryptionKey, p.iv);
-                decryptedPasswords.push({
-                  service: p.service_name,
-                  username: p.username || '',
-                  credential,
-                  createdAt: p.created_at,
-                  updatedAt: Number(p.updated_at) || (p.created_at ? new Date(p.created_at).getTime() : Date.now())
-                });
-              } catch {}
-            }
-            const rawOtps = nexVaultDatabase.getOtpSecrets(user.id) || [];
-            const decryptedOtps = [];
-            for (const o of rawOtps) {
-              try {
-                const secret = nexVaultDatabase.decryptData(o.encrypted_data, context.encryptionKey, o.iv);
-                decryptedOtps.push({
-                  service: o.service_name,
-                  secret,
-                  createdAt: o.created_at,
-                  updatedAt: Number(o.updated_at) || (o.created_at ? new Date(o.created_at).getTime() : Date.now())
-                });
-              } catch {}
-            }
-            const deletedRecords = nexVaultDatabase.getDeletedRecords(user.id) || [];
-            nexGrid.sendRelaySignal('*', {
-              type: 'vault-sync',
-              vaultData: {
-                passwords: decryptedPasswords,
-                otps: decryptedOtps,
-                deleted: deletedRecords,
-                timestamp: Date.now(),
-                isReply: Boolean(options?.isReply)
-              }
-            });
-          }
-        }
-      } catch (err) {
-        console.warn('[Desktop] Failed to broadcast vault to room:', err.message);
+    const syncedPeers = [];
+    const unreachablePeers = [];
+
+    for (const pid of onlinePeerIds) {
+      const res = syncVaultToPeer(pid, {
+        ...options,
+        requestPeerState: Boolean(options.bidirectional)
+      });
+      if (res.sent) {
+        syncedPeers.push(pid);
+      } else {
+        unreachablePeers.push(pid);
+      }
+    }
+
+    for (const dev of getTrustedDevices()) {
+      if (dev?.deviceId && dev.deviceId !== getLocalDeviceId() && !onlinePeerIds.has(dev.deviceId)) {
+        unreachablePeers.push(dev.deviceId);
       }
     }
 
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('vault-synced-to-peers', { count: targetPeerIds.size });
+      mainWindow.webContents.send('vault-synced-to-peers', {
+        count: syncedPeers.length,
+        syncedPeers,
+        unreachablePeers,
+        relayConnected
+      });
     }
+
+    return {
+      success: relayConnected && syncedPeers.length > 0,
+      relayConnected,
+      syncedPeers,
+      unreachablePeers
+    };
   } catch (err) {
     console.error('[Desktop] Failed to broadcast vault update to peers:', err);
+    return { success: false, relayConnected: false, syncedPeers: [], unreachablePeers: [], error: err.message };
   }
 }
 
@@ -426,9 +476,13 @@ async function autoStartNexGrid() {
       nexGrid.deviceName = 'NextVault Desktop Mesh Node';
       console.log(`[Desktop] Auto-connecting NexGrid mesh on ${nexGrid.relayUrl}...`);
       const peers = await nexGrid.discoverPeers(token);
-      broadcastVaultToPeers();
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('grid-status', { status: 'connected', relayUrl: nexGrid.relayUrl, peers });
+      if (nexGrid.isRelayConnected()) {
+        broadcastVaultToPeers({ bidirectional: true });
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('grid-status', { status: 'connected', relayUrl: nexGrid.relayUrl, peers });
+        }
+      } else if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('grid-status', { status: 'disconnected', relayUrl: nexGrid.relayUrl, peers: [] });
       }
     }
   } catch (err) {
@@ -436,11 +490,38 @@ async function autoStartNexGrid() {
   }
 }
 
-nexGrid.on('relay-disconnected', () => {
+nexGrid.on('relay-disconnected', (info) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('grid-status', { status: 'disconnected', relayUrl: nexGrid.relayUrl, peers: [] });
+  }
+  if (info?.manual) {
+    console.log('[Desktop] NexGrid relay closed manually (vault locked or grid stopped).');
+    return;
+  }
   console.log('[Desktop] NexGrid disconnected from relay. Auto-reconnecting in 3s...');
   setTimeout(() => {
-    autoStartNexGrid();
+    if (!nexGrid.manualClose && nexVaultSecurity.getUserContext()) {
+      autoStartNexGrid();
+    }
   }, 3000);
+});
+
+nexGrid.on('peer-left', (peerId) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('peer-left', peerId);
+  }
+});
+
+nexGrid.on('peer-unreachable', (info) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('peer-unreachable', info);
+  }
+});
+
+nexGrid.on('ping-result', (result) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('ping-result', result);
+  }
 });
 
 nexGrid.on('peer-disconnected', (peerId) => {
@@ -486,7 +567,7 @@ nexGrid.on('peer-list', (peers) => {
         fromDeviceName: 'NextVault Desktop Mesh Node',
         publicKey: nexGrid.localKeyPairs.get(nexGrid.deviceId)?.publicKey
       });
-      syncVaultToPeer(peer.deviceId);
+      syncVaultToPeer(peer.deviceId, { requestPeerState: true });
       if (!wasKnown && !notifiedMeshPeers.has(peer.deviceId)) {
         notifiedMeshPeers.add(peer.deviceId);
         if (mainWindow && !mainWindow.isDestroyed()) {
@@ -517,7 +598,7 @@ nexGrid.on('peer-joined', (peer) => {
       fromDeviceName: 'NextVault Desktop Mesh Node',
       publicKey: nexGrid.localKeyPairs.get(nexGrid.deviceId)?.publicKey
     });
-    syncVaultToPeer(peer.deviceId);
+    syncVaultToPeer(peer.deviceId, { requestPeerState: true });
     if (!wasKnown && !notifiedMeshPeers.has(peer.deviceId)) {
       notifiedMeshPeers.add(peer.deviceId);
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -996,6 +1077,11 @@ ipcMain.handle('start-nex-grid', async (event, customRelayUrl) => {
       }
       nexGrid.deviceName = 'NextVault Desktop Mesh Node';
       const peers = await nexGrid.discoverPeers(token);
+      const relayConnected = nexGrid.isRelayConnected();
+      if (!relayConnected) {
+        return { success: false, error: `Could not connect to relay at ${nexGrid.relayUrl}`, relayUrl: nexGrid.relayUrl, peers: [] };
+      }
+      broadcastVaultToPeers({ bidirectional: true });
       return { success: true, peers, deviceId: nexGrid.deviceId, relayUrl: nexGrid.relayUrl };
     }
     return { success: false, error: 'No token available' };
@@ -1047,7 +1133,8 @@ ipcMain.handle('add-password', async (event, serviceName, password, username = '
     const user = nexVaultDatabase.getUser(context.username);
     if (!user) throw new Error('User not found');
     const now = Date.now();
-    nexVaultDatabase.addPassword(user.id, serviceName, password, context.encryptionKey, username, now);
+    const peerId = getLocalDeviceId();
+    nexVaultDatabase.addPassword(user.id, serviceName, password, context.encryptionKey, username, now, 0, peerId);
     broadcastVaultToPeers();
     return { success: true };
   } catch (error) {
@@ -1075,7 +1162,8 @@ ipcMain.handle('delete-password', async (event, serviceName, username = '') => {
     const user = nexVaultDatabase.getUser(context.username);
     if (!user) throw new Error('User not found');
     const now = Date.now();
-    nexVaultDatabase.deletePassword(user.id, serviceName, username, now);
+    const peerId = getLocalDeviceId();
+    nexVaultDatabase.deletePassword(user.id, serviceName, username, now, 0, peerId);
     broadcastCredentialDeleted('password', serviceName, now, username);
     broadcastVaultToPeers();
     return { success: true };
@@ -1091,7 +1179,7 @@ ipcMain.handle('delete-all-passwords', async () => {
     const user = nexVaultDatabase.getUser(context.username);
     if (!user) throw new Error('User not found');
     const now = Date.now();
-    const result = nexVaultDatabase.deleteAllPasswords(user.id, now);
+    const result = nexVaultDatabase.deleteAllPasswords(user.id, now, getLocalDeviceId());
     for (const service of result.deletedServices) {
       broadcastCredentialDeleted('password', service, now);
     }
@@ -1110,7 +1198,7 @@ ipcMain.handle('delete-all-otps', async () => {
     const user = nexVaultDatabase.getUser(context.username);
     if (!user) throw new Error('User not found');
     const now = Date.now();
-    const result = nexVaultDatabase.deleteAllOtpSecrets(user.id, now);
+    const result = nexVaultDatabase.deleteAllOtpSecrets(user.id, now, getLocalDeviceId());
     for (const service of result.deletedServices) {
       broadcastCredentialDeleted('otp', service, now);
     }
@@ -1129,11 +1217,12 @@ ipcMain.handle('delete-all-vault', async () => {
     const user = nexVaultDatabase.getUser(context.username);
     if (!user) throw new Error('User not found');
     const now = Date.now();
-    const pwResult = nexVaultDatabase.deleteAllPasswords(user.id, now);
+    const peerId = getLocalDeviceId();
+    const pwResult = nexVaultDatabase.deleteAllPasswords(user.id, now, peerId);
     for (const service of pwResult.deletedServices) {
       broadcastCredentialDeleted('password', service, now);
     }
-    const otpResult = nexVaultDatabase.deleteAllOtpSecrets(user.id, now);
+    const otpResult = nexVaultDatabase.deleteAllOtpSecrets(user.id, now, peerId);
     for (const service of otpResult.deletedServices) {
       broadcastCredentialDeleted('otp', service, now);
     }
@@ -1181,9 +1270,10 @@ ipcMain.handle('bulk-import-passwords', async (event, items) => {
 
     let imported = 0;
     const now = Date.now();
+    const peerId = getLocalDeviceId();
     for (const item of items) {
       if (!item.service || !item.credential) continue;
-      nexVaultDatabase.addPassword(user.id, item.service.trim(), item.credential, context.encryptionKey, (item.username || '').trim(), now);
+      nexVaultDatabase.addPassword(user.id, item.service.trim(), item.credential, context.encryptionKey, (item.username || '').trim(), now, 0, peerId);
       imported++;
     }
     broadcastVaultToPeers();
@@ -1203,10 +1293,11 @@ ipcMain.handle('bulk-import-otps', async (event, items) => {
 
     let imported = 0;
     const now = Date.now();
+    const peerId = getLocalDeviceId();
     for (const item of items) {
       if (!item.service || !item.secret) continue;
       const cleanSecret = item.secret.replace(/\s+/g, '').toUpperCase();
-      nexVaultDatabase.addOtpSecret(user.id, item.service.trim(), 'TOTP', cleanSecret, context.encryptionKey, now);
+      nexVaultDatabase.addOtpSecret(user.id, item.service.trim(), 'TOTP', cleanSecret, context.encryptionKey, now, 0, peerId);
       imported++;
     }
     broadcastVaultToPeers();
@@ -1232,7 +1323,7 @@ ipcMain.handle('add-otp', async (event, serviceName, secret) => {
     const user = nexVaultDatabase.getUser(context.username);
     if (!user) throw new Error('User not found');
     const now = Date.now();
-    nexVaultDatabase.addOtpSecret(user.id, serviceName, 'TOTP', secret, context.encryptionKey, now);
+    nexVaultDatabase.addOtpSecret(user.id, serviceName, 'TOTP', secret, context.encryptionKey, now, 0, getLocalDeviceId());
     broadcastVaultToPeers();
     return { success: true };
   } catch (error) {
@@ -1300,7 +1391,7 @@ ipcMain.handle('delete-otp', async (event, serviceName) => {
     const user = nexVaultDatabase.getUser(context.username);
     if (!user) throw new Error('User not found');
     const now = Date.now();
-    nexVaultDatabase.deleteOtpSecret(user.id, serviceName, now);
+    nexVaultDatabase.deleteOtpSecret(user.id, serviceName, now, 0, getLocalDeviceId());
     broadcastCredentialDeleted('otp', serviceName, now);
     broadcastVaultToPeers();
     return { success: true };
@@ -1413,6 +1504,13 @@ ipcMain.handle('reject-extension', async (event, peerId, requestId, reason) => {
 
 ipcMain.handle('grant-peer-extension', async (event, targetPeerId, duration = '1week') => {
   try {
+    if (!targetPeerId || !nexGrid.isPeerOnline(targetPeerId)) {
+      const reason = nexGrid.isRelayConnected() ? 'Peer is offline or removed' : 'Relay is not connected';
+      if (mainWindow && !mainWindow.isDestroyed() && targetPeerId) {
+        mainWindow.webContents.send('peer-unreachable', { peerId: targetPeerId, reason });
+      }
+      return { success: false, unreachable: true, error: reason };
+    }
     const result = nexVaultSecurity.grantPeerExtension(targetPeerId, duration);
     if (result.grant && targetPeerId) {
       nexGrid.sendSecureMessage(targetPeerId, result.grant);
@@ -1425,6 +1523,13 @@ ipcMain.handle('grant-peer-extension', async (event, targetPeerId, duration = '1
 
 ipcMain.handle('request-peer-to-extend', async (event, targetPeerId, duration = '1week') => {
   try {
+    if (!targetPeerId || !nexGrid.isPeerOnline(targetPeerId)) {
+      const reason = nexGrid.isRelayConnected() ? 'Peer is offline or removed' : 'Relay is not connected';
+      if (mainWindow && !mainWindow.isDestroyed() && targetPeerId) {
+        mainWindow.webContents.send('peer-unreachable', { peerId: targetPeerId, reason });
+      }
+      return { success: false, unreachable: true, error: reason };
+    }
     const promptPayload = {
       type: 'extension-prompt-request',
       fromDeviceId: nexVaultSecurity.getToken().publicKey,
@@ -1433,9 +1538,7 @@ ipcMain.handle('request-peer-to-extend', async (event, targetPeerId, duration = 
       duration,
       timestamp: new Date().toISOString()
     };
-    if (targetPeerId) {
-      nexGrid.sendSecureMessage(targetPeerId, promptPayload);
-    }
+    nexGrid.sendSecureMessage(targetPeerId, promptPayload);
     return { success: true };
   } catch (error) {
     return { success: false, error: error.message };
@@ -1598,12 +1701,41 @@ ipcMain.handle('set-relay-url', async (event, relayUrl) => {
 
 ipcMain.handle('sync-vault-to-peers', async () => {
   try {
-    for (const peerId of trustedPeers) {
-      syncVaultToPeer(peerId);
-    }
-    return { success: true };
+    const res = broadcastVaultToPeers({ bidirectional: true });
+    return { success: true, ...res };
   } catch (error) {
     return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('get-mesh-status', async () => {
+  try {
+    return { success: true, ...buildMeshStatus() };
+  } catch (error) {
+    return { success: false, relayConnected: false, peers: [], error: error.message };
+  }
+});
+
+ipcMain.handle('ping-peer', async (event, peerId) => {
+  try {
+    const result = await nexGrid.pingPeer(peerId);
+    return { success: true, result };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('ping-all-peers', async () => {
+  try {
+    const peerIds = getAllKnownPeerIds();
+    const results = await nexGrid.pingAllPeers(peerIds);
+    return {
+      success: true,
+      relayConnected: nexGrid.isRelayConnected(),
+      results
+    };
+  } catch (error) {
+    return { success: false, relayConnected: false, results: [], error: error.message };
   }
 });
 

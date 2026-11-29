@@ -27,9 +27,13 @@ class NexGrid extends EventEmitter {
     this.signalChannels = new Map();
     this.remotePeerKeys = new Map();
     this.connectedRelayPeers = new Map();
+    this.pendingPings = new Map();
+    this.peerLatencies = new Map();
     this.relayUrl = options.relayUrl || process.env.NEXVAULT_RELAY_URL || 'ws://127.0.0.1:46123';
+    this.connectedRelayUrl = null;
     this.relaySocket = null;
     this.deviceId = null;
+    this.manualClose = false;
   }
 
   /**
@@ -149,7 +153,8 @@ class NexGrid extends EventEmitter {
 
     // 2. Relay-tunneled E2E encrypted message
     if (this.relaySocket && this.relaySocket.readyState === WebSocket.OPEN) {
-      const remotePublicKey = peer?.remotePublicKey || this.remotePeerKeys?.get(peerId);
+      const livePublicKey = this.connectedRelayPeers?.get(peerId)?.publicKey;
+      const remotePublicKey = livePublicKey || peer?.remotePublicKey || this.remotePeerKeys?.get(peerId);
       if (remotePublicKey) {
         const encrypted = NexVaultCrypto.encrypt(JSON.stringify(message), remotePublicKey);
         this.sendRelaySignal(peerId, {
@@ -272,6 +277,7 @@ class NexGrid extends EventEmitter {
   async discoverPeers(token) {
     if (!token || !token.tokenId) throw new Error('Token is required for discovery');
     this.token = token;
+    this.manualClose = false;
     this.deviceId = token.devicePublicKey || token.deviceId || token.publicKey;
     
     // Ensure local X25519 keypair exists for this device connection
@@ -279,18 +285,41 @@ class NexGrid extends EventEmitter {
       this.localKeyPairs.set(this.deviceId, NexVaultCrypto.generateKeyPair());
     }
 
-    if (this.relaySocket && this.relaySocket.readyState === WebSocket.OPEN) {
+    if (
+      this.relaySocket &&
+      this.relaySocket.readyState === WebSocket.OPEN &&
+      this.connectedRelayUrl === this.relayUrl
+    ) {
       return this.requestPeerList(token);
     }
 
+    // If relay URL changed or previous socket is stale, close it cleanly before reconnecting
+    if (this.relaySocket) {
+      try {
+        const oldSocket = this.relaySocket;
+        this.relaySocket = null;
+        this.connectedRelayUrl = null;
+        this.connectedRelayPeers.clear();
+        oldSocket.removeAllListeners();
+        oldSocket.close();
+      } catch {}
+    }
+
+    const targetUrl = this.relayUrl;
+
     return new Promise((resolve) => {
-      const socket = new WebSocket(this.relayUrl);
+      let settled = false;
+      const socket = new WebSocket(targetUrl);
       const timeout = setTimeout(() => {
-        socket.close();
-        resolve([]);
-      }, 3000);
+        if (!settled) {
+          settled = true;
+          try { socket.close(); } catch {}
+          resolve([]);
+        }
+      }, 8000);
       socket.once('open', () => {
         this.relaySocket = socket;
+        this.connectedRelayUrl = targetUrl;
         const myX25519Key = this.localKeyPairs.get(this.deviceId).publicKey;
         socket.send(JSON.stringify({
           type: 'device-auth',
@@ -299,6 +328,7 @@ class NexGrid extends EventEmitter {
           publicKey: myX25519Key,
           deviceName: this.deviceName || 'NexVault Desktop'
         }));
+        this.emit('relay-connected', { relayUrl: targetUrl });
       });
       socket.on('message', (raw) => {
         try {
@@ -307,11 +337,22 @@ class NexGrid extends EventEmitter {
             clearTimeout(timeout);
             const peers = message.peers || [];
             this.connectedRelayPeers.clear();
+            const now = Date.now();
             peers.forEach(p => {
               if (p.publicKey) this.setPeerPublicKey(p.deviceId, p.publicKey);
               this.connectedRelayPeers.set(p.deviceId, p);
+              const prev = this.peerLatencies.get(p.deviceId);
+              this.peerLatencies.set(p.deviceId, {
+                latencyMs: prev?.reachable ? prev.latencyMs : null,
+                reachable: true,
+                lastSeenAt: now,
+                rejectReason: null
+              });
             });
-            resolve(peers);
+            if (!settled) {
+              settled = true;
+              resolve(peers);
+            }
             this.emit('peer-list', peers);
           } else if (message.type === 'peer-joined') {
             if (message.peer?.publicKey) {
@@ -319,13 +360,54 @@ class NexGrid extends EventEmitter {
             }
             if (message.peer?.deviceId) {
               this.connectedRelayPeers.set(message.peer.deviceId, message.peer);
+              this.peerLatencies.set(message.peer.deviceId, {
+                latencyMs: null,
+                reachable: true,
+                lastSeenAt: Date.now(),
+                rejectReason: null
+              });
             }
             this.emit('peer-joined', message.peer);
           } else if (message.type === 'peer-left') {
             if (message.deviceId) {
               this.connectedRelayPeers.delete(message.deviceId);
+              this.peerLatencies.set(message.deviceId, {
+                latencyMs: null,
+                reachable: false,
+                lastSeenAt: Date.now(),
+                rejectReason: 'Peer disconnected'
+              });
+              this._failPendingPingsForPeer(message.deviceId, 'Peer disconnected');
+              this.emit('peer-left', message.deviceId);
             }
             this.handlePeerDisconnect(message.deviceId);
+          } else if (message.type === 'peer-unreachable') {
+            const targetId = message.to;
+            const reason = message.reason || 'Peer is offline or not connected';
+            if (targetId) {
+              this.connectedRelayPeers.delete(targetId);
+              this.peerLatencies.set(targetId, {
+                latencyMs: null,
+                reachable: false,
+                lastSeenAt: Date.now(),
+                rejectReason: reason
+              });
+              if (message.refId && this.pendingPings.has(message.refId)) {
+                this._resolvePendingPing(message.refId, {
+                  peerId: targetId,
+                  reachable: false,
+                  rejected: true,
+                  latencyMs: null,
+                  reason
+                });
+              }
+              this._failPendingPingsForPeer(targetId, reason);
+              this.emit('peer-unreachable', {
+                peerId: targetId,
+                refId: message.refId || null,
+                reason
+              });
+            }
           } else if (message.type === 'signal') {
             if (message.from && !this.connectedRelayPeers.has(message.from)) {
               this.connectedRelayPeers.set(message.from, { deviceId: message.from });
@@ -338,15 +420,201 @@ class NexGrid extends EventEmitter {
       });
       socket.once('error', () => {
         clearTimeout(timeout);
-        this.relaySocket = null;
-        resolve([]);
+        if (this.relaySocket === socket) {
+          this.relaySocket = null;
+          this.connectedRelayUrl = null;
+        }
+        if (!settled) {
+          settled = true;
+          resolve([]);
+        }
       });
       socket.once('close', () => {
-        this.relaySocket = null;
+        clearTimeout(timeout);
+        const wasActive = this.relaySocket === socket;
+        if (wasActive) {
+          this.relaySocket = null;
+          this.connectedRelayUrl = null;
+        }
         this.connectedRelayPeers.clear();
-        this.emit('relay-disconnected');
+        this._failAllPendingPings('Relay disconnected');
+        if (!settled) {
+          settled = true;
+          resolve([]);
+        }
+        this.emit('relay-disconnected', { manual: this.manualClose });
       });
     });
+  }
+
+  _resolvePendingPing(pingId, result) {
+    const pending = this.pendingPings.get(pingId);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    this.pendingPings.delete(pingId);
+    this.emit('ping-result', result);
+    pending.resolve(result);
+  }
+
+  _failPendingPingsForPeer(peerId, reason) {
+    for (const [pingId, pending] of this.pendingPings.entries()) {
+      if (pending.peerId === peerId) {
+        this._resolvePendingPing(pingId, {
+          peerId,
+          reachable: false,
+          rejected: true,
+          latencyMs: null,
+          reason
+        });
+      }
+    }
+  }
+
+  _failAllPendingPings(reason) {
+    for (const [pingId, pending] of [...this.pendingPings.entries()]) {
+      this._resolvePendingPing(pingId, {
+        peerId: pending.peerId,
+        reachable: false,
+        rejected: true,
+        latencyMs: null,
+        reason
+      });
+    }
+  }
+
+  _handleControlPingPong(fromPeerId, msg) {
+    if (!msg || typeof msg !== 'object') return false;
+    if (msg.type === 'mesh-ping') {
+      const pongPayload = {
+        type: 'mesh-pong',
+        pingId: msg.pingId,
+        sentAt: msg.sentAt,
+        respondedAt: Date.now(),
+        fromDeviceId: this.deviceId,
+        fromDeviceName: this.deviceName || 'NexVault Desktop'
+      };
+      try {
+        this.sendRelaySignal(fromPeerId, pongPayload, msg.pingId || null);
+      } catch {}
+      this.emit('mesh-ping-received', { from: fromPeerId, pingId: msg.pingId });
+      return true;
+    }
+    if (msg.type === 'mesh-pong') {
+      const now = Date.now();
+      const pending = msg.pingId ? this.pendingPings.get(msg.pingId) : null;
+      const sentAt = pending?.sentAt || Number(msg.sentAt) || now;
+      const latencyMs = Math.max(1, now - sentAt);
+      this.peerLatencies.set(fromPeerId, {
+        latencyMs,
+        reachable: true,
+        lastSeenAt: now,
+        rejectReason: null
+      });
+      const existingPeer = this.connectedRelayPeers.get(fromPeerId) || { deviceId: fromPeerId };
+      if (msg.fromDeviceName) existingPeer.deviceName = msg.fromDeviceName;
+      this.connectedRelayPeers.set(fromPeerId, existingPeer);
+      const result = {
+        peerId: fromPeerId,
+        reachable: true,
+        rejected: false,
+        latencyMs,
+        deviceName: msg.fromDeviceName || existingPeer.deviceName || null
+      };
+      if (pending && msg.pingId) {
+        this._resolvePendingPing(msg.pingId, result);
+      } else {
+        this.emit('ping-result', result);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Sends a real end-to-end ping to a peer through the relay and awaits a real pong,
+   * peer-unreachable rejection, or timeout.
+   */
+  pingPeer(peerId, timeoutMs = 2500) {
+    if (!peerId) {
+      return Promise.resolve({ peerId: '', reachable: false, rejected: true, latencyMs: null, reason: 'Invalid peer ID' });
+    }
+    if (!this.relaySocket || this.relaySocket.readyState !== WebSocket.OPEN) {
+      const result = {
+        peerId,
+        reachable: false,
+        rejected: true,
+        latencyMs: null,
+        reason: 'Relay is not connected'
+      };
+      this.peerLatencies.set(peerId, { latencyMs: null, reachable: false, lastSeenAt: Date.now(), rejectReason: result.reason });
+      this.emit('ping-result', result);
+      return Promise.resolve(result);
+    }
+
+    const pingId = 'ping-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+    const sentAt = Date.now();
+
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        if (!this.pendingPings.has(pingId)) return;
+        const reason = 'No response from peer (timeout)';
+        this.connectedRelayPeers.delete(peerId);
+        this.peerLatencies.set(peerId, {
+          latencyMs: null,
+          reachable: false,
+          lastSeenAt: Date.now(),
+          rejectReason: reason
+        });
+        this.emit('peer-unreachable', { peerId, refId: pingId, reason });
+        this._resolvePendingPing(pingId, {
+          peerId,
+          reachable: false,
+          rejected: true,
+          latencyMs: null,
+          reason
+        });
+      }, timeoutMs);
+
+      this.pendingPings.set(pingId, { peerId, sentAt, timer, resolve });
+
+      try {
+        this.sendRelaySignal(peerId, {
+          type: 'mesh-ping',
+          pingId,
+          sentAt,
+          fromDeviceId: this.deviceId,
+          fromDeviceName: this.deviceName || 'NexVault Desktop'
+        }, pingId);
+      } catch (err) {
+        this._resolvePendingPing(pingId, {
+          peerId,
+          reachable: false,
+          rejected: true,
+          latencyMs: null,
+          reason: err.message || 'Failed to send ping'
+        });
+      }
+    });
+  }
+
+  async pingAllPeers(peerIds = [], timeoutMs = 2500) {
+    const targets = new Set();
+    for (const pid of (peerIds || [])) {
+      if (pid && pid !== this.deviceId) targets.add(pid);
+    }
+    for (const pid of this.connectedRelayPeers.keys()) {
+      if (pid && pid !== this.deviceId) targets.add(pid);
+    }
+    if (targets.size === 0) return [];
+    return Promise.all([...targets].map((pid) => this.pingPeer(pid, timeoutMs)));
+  }
+
+  isRelayConnected() {
+    return Boolean(this.relaySocket && this.relaySocket.readyState === WebSocket.OPEN);
+  }
+
+  isPeerOnline(peerId) {
+    return this.isRelayConnected() && this.connectedRelayPeers.has(peerId);
   }
 
   handleIncomingSignal(fromPeerId, payload) {
@@ -366,6 +634,9 @@ class NexGrid extends EventEmitter {
         const localKeyPair = this.localKeyPairs.get(this.deviceId);
         if (localKeyPair) {
           const decrypted = JSON.parse(NexVaultCrypto.decrypt(payload.payload, localKeyPair.secretKey));
+          if (this._handleControlPingPong(fromPeerId, decrypted)) {
+            return;
+          }
           if (decrypted && decrypted.type === 'vault-sync') {
             this.emit('vault-sync-received', fromPeerId, decrypted.vaultData);
           } else if (decrypted && decrypted.type === 'vault-sync-request') {
@@ -390,6 +661,11 @@ class NexGrid extends EventEmitter {
       } catch (err) {
         console.error('[NexGrid] Failed to decrypt relay signal:', err);
       }
+    }
+
+    // Control-plane real ping / pong
+    if (this._handleControlPingPong(fromPeerId, payload)) {
+      return;
     }
 
     // Structured pairing and sync protocol
@@ -471,11 +747,13 @@ class NexGrid extends EventEmitter {
     });
   }
 
-  sendRelaySignal(peerId, payload) {
+  sendRelaySignal(peerId, payload, refId = null) {
     if (!this.relaySocket || this.relaySocket.readyState !== WebSocket.OPEN) {
       throw new Error('Relay is not connected');
     }
-    this.relaySocket.send(JSON.stringify({ type: 'signal', to: peerId, payload }));
+    const envelope = { type: 'signal', to: peerId, payload };
+    if (refId) envelope.refId = refId;
+    this.relaySocket.send(JSON.stringify(envelope));
   }
 
   /**
@@ -499,13 +777,24 @@ class NexGrid extends EventEmitter {
   }
 
   /**
-   * Close all connections
+   * Close all connections (WebRTC and Relay) so keys and presence stay synchronized
    */
   closeAll() {
+    this.manualClose = true;
     for (const [peerId, peer] of this.peers) {
-      peer.pc.close();
+      try { peer.pc.close(); } catch {}
     }
     this.peers.clear();
+    if (this.relaySocket) {
+      try {
+        const sock = this.relaySocket;
+        this.relaySocket = null;
+        this.connectedRelayUrl = null;
+        sock.close();
+      } catch {}
+    }
+    this.connectedRelayPeers.clear();
+    this._failAllPendingPings('NexGrid stopped');
     this.localKeyPairs.clear();
   }
 }
