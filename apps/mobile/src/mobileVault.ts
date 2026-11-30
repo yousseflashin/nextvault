@@ -68,7 +68,20 @@ const MeshDaemon = registerPlugin<{
   requestNotificationPermission(): Promise<{ granted: boolean }>;
   openNotificationSettings(): Promise<void>;
   requestBatteryOptimizationExemption(): Promise<{ ignored: boolean; opened?: boolean }>;
-  addListener(eventName: 'syncRequested' | 'daemonStopped', listenerFunc: (data: any) => void): Promise<{ remove: () => Promise<void> }>;
+  configureRelay(options: {
+    relayUrl: string;
+    tokenJson: string;
+    deviceId: string;
+    publicKey: string;
+    deviceName: string;
+  }): Promise<{ saved: boolean }>;
+  clearRelayConfig(): Promise<{ cleared: boolean }>;
+  claimForegroundSocket(): Promise<{ claimed: boolean }>;
+  drainPendingSignals(): Promise<{ signalsJson: string }>;
+  addListener(
+    eventName: 'syncRequested' | 'daemonStopped' | 'foregroundResumed',
+    listenerFunc: (data: any) => void
+  ): Promise<{ remove: () => Promise<void> }>;
 }>('MeshDaemon');
 
 const DAEMON_STORAGE_KEY = 'nexvault_background_daemon';
@@ -219,6 +232,61 @@ export async function stopNativeMeshDaemon(): Promise<void> {
   } catch {}
 }
 
+export async function configureNativeDaemonRelay(relayUrl: string, state: MobileVaultState | null = loadVault()): Promise<void> {
+  if (!isAndroidNative() || !state || !relayUrl) return;
+  try {
+    const tokenJson = JSON.stringify({
+      tokenId: state.tokenId,
+      publicKey: state.publicKey,
+      signature: state.signature,
+      expiresAt: state.expiresAt
+    });
+    await MeshDaemon.configureRelay({
+      relayUrl,
+      tokenJson,
+      deviceId: state.devicePublicKey,
+      publicKey: state.x25519PublicKey,
+      deviceName: 'NextVault Mobile Mesh Node'
+    });
+  } catch {}
+}
+
+export async function clearNativeDaemonRelayConfig(): Promise<void> {
+  if (!isAndroidNative()) return;
+  try {
+    await MeshDaemon.clearRelayConfig();
+  } catch {}
+}
+
+export async function claimNativeDaemonForegroundSocket(): Promise<void> {
+  if (!isAndroidNative()) return;
+  try {
+    await MeshDaemon.claimForegroundSocket();
+  } catch {}
+}
+
+export async function drainNativeDaemonPendingSignals(socket: WebSocket | null = activeSocket, callbacks?: GridCallbacks): Promise<number> {
+  if (!isAndroidNative()) return 0;
+  try {
+    const res = await MeshDaemon.drainPendingSignals();
+    const raw = res?.signalsJson || '[]';
+    const items = JSON.parse(raw);
+    if (!Array.isArray(items) || items.length === 0) return 0;
+    let processed = 0;
+    for (const item of items) {
+      if (item && item.from && item.payload) {
+        try {
+          handleIncomingMobileSignal(item.from, item.payload, socket as WebSocket, callbacks || currentCallbacks || undefined);
+          processed++;
+        } catch {}
+      }
+    }
+    return processed;
+  } catch {
+    return 0;
+  }
+}
+
 export async function setBackgroundDaemonEnabled(enabled: boolean): Promise<{
   enabled: boolean;
   running: boolean;
@@ -252,13 +320,17 @@ export async function setBackgroundDaemonEnabled(enabled: boolean): Promise<{
 
 export async function attachMeshDaemonNativeListeners(
   onSyncRequested: () => void,
-  onDaemonStopped: () => void
+  onDaemonStopped: () => void,
+  onForegroundResumed?: () => void
 ): Promise<() => void> {
   if (!isAndroidNative()) return () => {};
   const handles: { remove: () => Promise<void> }[] = [];
   try {
     handles.push(await MeshDaemon.addListener('syncRequested', () => onSyncRequested()));
     handles.push(await MeshDaemon.addListener('daemonStopped', () => onDaemonStopped()));
+    if (onForegroundResumed) {
+      handles.push(await MeshDaemon.addListener('foregroundResumed', () => onForegroundResumed()));
+    }
   } catch {}
   return () => {
     for (const h of handles) {
@@ -742,6 +814,7 @@ export function lockVault() {
   sessionKey = null;
   sessionSalt = null;
   cachedState = null;
+  clearNativeDaemonRelayConfig().catch(() => {});
   stopNativeMeshDaemon().catch(() => {});
   emitMeshPeersUpdate();
 }
@@ -877,6 +950,10 @@ function refreshMobileTokenExpiry(minMs = 30 * 24 * 60 * 60 * 1000) {
   if (!Number.isFinite(existingMs) || targetMs > existingMs + 60 * 60 * 1000) {
     state.expiresAt = new Date(targetMs).toISOString();
     persistEncrypted(state);
+    const activeUrl = connectedRelayUrl || state.relayUrl || getSavedRelayUrl();
+    if (activeUrl) {
+      configureNativeDaemonRelay(activeUrl, state).catch(() => {});
+    }
   }
 }
 
@@ -2264,6 +2341,10 @@ export function initMobileVault() {
             emitMeshPeersUpdate();
 
             const current = loadVault() || state;
+            // Sync latest relay credentials to native Android background daemon so it can
+            // take over seamlessly when the app is backgrounded or swiped closed from Recents.
+            configureNativeDaemonRelay(relayUrl, current).catch(() => {});
+
             socket.send(JSON.stringify({
               type: 'device-auth',
               token: {
@@ -2276,6 +2357,11 @@ export function initMobileVault() {
               publicKey: current.x25519PublicKey,
               deviceName: 'NextVault Mobile Mesh Node'
             }));
+
+            // Park native background socket now that WebView has reclaimed the relay slot,
+            // and drain any encrypted sync envelopes buffered while the UI was closed.
+            claimNativeDaemonForegroundSocket().catch(() => {});
+            drainNativeDaemonPendingSignals(socket, callbacks).catch(() => {});
           };
 
           socket.onmessage = (event) => {
@@ -2442,12 +2528,25 @@ export function initMobileVault() {
             }
           };
 
-          socket.onclose = () => {
+          socket.onclose = (ev) => {
             clearTimeout(connTimeout);
             if (activeSocket === socket) {
               activeSocket = null;
               connectedRelayUrl = null;
             }
+            const handedOffToNativeDaemon =
+              isAndroidNative() &&
+              getBackgroundDaemonEnabled() &&
+              ((typeof document !== 'undefined' && document.hidden) ||
+                (ev?.code === 1008 && /connected elsewhere/i.test(ev?.reason || '')));
+
+            if (handedOffToNativeDaemon) {
+              // Native Android foreground daemon took over the relay socket seamlessly;
+              // do not fight it in background or mark peers offline until UI returns to foreground.
+              callbacks?.onLog?.('Handed relay presence off to native background mesh daemon.');
+              return;
+            }
+
             onlinePeers.clear();
             failAllPendingPings('Relay disconnected');
             callbacks?.onLog?.('Disconnected from relay.');
@@ -2455,6 +2554,9 @@ export function initMobileVault() {
             emitMeshPeersUpdate();
             if (!isManuallyStopped) {
               setTimeout(() => {
+                if (typeof document !== 'undefined' && document.hidden && isAndroidNative() && getBackgroundDaemonEnabled()) {
+                  return;
+                }
                 if (!activeSocket && !isManuallyStopped && loadVault()) {
                   callbacks?.onLog?.('Attempting auto-reconnect to relay...');
                   (window as any).nexVault?.startNexGrid(options, callbacks).catch(() => {});

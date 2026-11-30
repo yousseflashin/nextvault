@@ -2182,7 +2182,8 @@ function App() {
           }
           setDaemonRunning(st.running);
         }).catch(() => {});
-        // Returning from other apps (browser/login) — merge any freshly saved credentials!
+        // Returning from other apps — smoothly reclaim relay socket from native daemon & merge autofill/sync
+        onStartGrid().catch(() => {});
         try {
           await mergeNativeAutofillCredentials();
           await refreshVault(false);
@@ -2232,6 +2233,12 @@ function App() {
         setDaemonEnabled(false);
         setDaemonRunning(false);
         showToast('Mesh sync daemon stopped');
+      },
+      () => {
+        // App returned to foreground: smoothly reclaim WebView relay socket & drain queued syncs
+        if ((window as any).nexVault?.loadVault?.()) {
+          onStartGrid();
+        }
       }
     ).then(fn => { cleanup = fn; }).catch(() => {});
 

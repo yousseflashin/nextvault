@@ -2313,6 +2313,10 @@ function showMainWindow() {
 function hideToBackgroundDaemon(showNotice = true) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.hide();
+  // Ensure NexGrid stays connected while running in the background tray daemon
+  if (nexVaultSecurity.unlocked && !nexGrid.isRelayConnected()) {
+    autoStartNexGrid();
+  }
   refreshTrayMenu();
   emitDaemonStatus();
   if (showNotice && !hasShownTrayDaemonNotice && Notification.isSupported()) {
@@ -2462,9 +2466,44 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      backgroundThrottling: false
     }
   });
+
+  // Custom app menu so normal window close / Ctrl+W hides to tray daemon instead of killing sync
+  try {
+    const appMenu = Menu.buildFromTemplate([
+      {
+        label: 'NextVault',
+        submenu: [
+          {
+            label: 'Hide to Background Daemon',
+            accelerator: 'CmdOrCtrl+W',
+            click: () => {
+              if (isBackgroundDaemonEnabled()) {
+                hideToBackgroundDaemon(true);
+              } else {
+                app.isQuitting = true;
+                app.quit();
+              }
+            }
+          },
+          { type: 'separator' },
+          {
+            label: 'Quit NextVault (Stop Daemon)',
+            click: () => {
+              app.isQuitting = true;
+              app.quit();
+            }
+          }
+        ]
+      },
+      { role: 'editMenu' },
+      { role: 'viewMenu' }
+    ]);
+    Menu.setApplicationMenu(appMenu);
+  } catch {}
 
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
 

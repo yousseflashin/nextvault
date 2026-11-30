@@ -328,6 +328,16 @@ class NexGrid extends EventEmitter {
           publicKey: myX25519Key,
           deviceName: this.deviceName || 'NexVault Desktop'
         }));
+        // Client-side keepalive ping so background tray sockets survive idle NAT timeouts
+        const keepAlive = setInterval(() => {
+          if (socket.readyState === WebSocket.OPEN) {
+            try { socket.ping(); } catch {}
+          } else {
+            clearInterval(keepAlive);
+          }
+        }, 25000);
+        if (typeof keepAlive.unref === 'function') keepAlive.unref();
+        socket.once('close', () => clearInterval(keepAlive));
         this.emit('relay-connected', { relayUrl: targetUrl });
       });
       socket.on('message', (raw) => {

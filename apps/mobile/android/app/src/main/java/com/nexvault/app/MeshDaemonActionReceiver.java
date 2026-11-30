@@ -29,6 +29,9 @@ public class MeshDaemonActionReceiver extends BroadcastReceiver {
             Intent broadcast = new Intent(NexVaultMeshDaemonService.BROADCAST_DAEMON_STOPPED_BY_USER);
             broadcast.setPackage(context.getPackageName());
             context.sendBroadcast(broadcast);
+        } else if (NexVaultMeshDaemonService.ACTION_NOTIFICATION_DISMISSED.equals(action)) {
+            // Android 14+ allows swiping ongoing notifications; immediately restore it while daemon is active
+            NexVaultMeshDaemonService.repostNotificationIfRunning(context);
         }
     }
 }

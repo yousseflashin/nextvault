@@ -60,6 +60,10 @@ public class MeshDaemonPlugin extends Plugin {
                     payload.put("running", false);
                     payload.put("stoppedFromNotification", true);
                     notifyListeners("daemonStopped", payload);
+                } else if (NexVaultMeshDaemonService.BROADCAST_APP_FOREGROUND.equals(intent.getAction())) {
+                    JSObject payload = new JSObject();
+                    payload.put("timestamp", System.currentTimeMillis());
+                    notifyListeners("foregroundResumed", payload);
                 }
             }
         };
@@ -67,6 +71,7 @@ public class MeshDaemonPlugin extends Plugin {
         IntentFilter filter = new IntentFilter();
         filter.addAction(NexVaultMeshDaemonService.BROADCAST_SYNC_REQUESTED);
         filter.addAction(NexVaultMeshDaemonService.BROADCAST_DAEMON_STOPPED_BY_USER);
+        filter.addAction(NexVaultMeshDaemonService.BROADCAST_APP_FOREGROUND);
         ContextCompat.registerReceiver(
             getContext(),
             daemonReceiver,
@@ -242,6 +247,43 @@ public class MeshDaemonPlugin extends Plugin {
         NexVaultMeshDaemonService.stopQuietly(getContext());
         JSObject res = new JSObject();
         res.put("running", false);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void configureRelay(PluginCall call) {
+        String relayUrl = call.getString("relayUrl", "");
+        String tokenJson = call.getString("tokenJson", "");
+        String deviceId = call.getString("deviceId", "");
+        String publicKey = call.getString("publicKey", "");
+        String deviceName = call.getString("deviceName", "NexVault Mobile (Android)");
+        NexVaultMeshDaemonService.saveRelayConfig(getContext(), relayUrl, tokenJson, deviceId, publicKey, deviceName);
+        JSObject res = new JSObject();
+        res.put("saved", true);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void clearRelayConfig(PluginCall call) {
+        NexVaultMeshDaemonService.clearRelayConfig(getContext());
+        JSObject res = new JSObject();
+        res.put("cleared", true);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void claimForegroundSocket(PluginCall call) {
+        NexVaultMeshDaemonService.releaseNativeSocketForForeground();
+        JSObject res = new JSObject();
+        res.put("claimed", true);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void drainPendingSignals(PluginCall call) {
+        String signalsJson = NexVaultMeshDaemonService.drainPendingSignalsJson(getContext());
+        JSObject res = new JSObject();
+        res.put("signalsJson", signalsJson);
         call.resolve(res);
     }
 

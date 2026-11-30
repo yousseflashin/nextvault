@@ -36,4 +36,23 @@ public class MainActivity extends BridgeActivity {
             }
         });
     }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        NexVaultMeshDaemonService.setAppForeground(this, true);
+    }
+
+    @Override
+    public void onPause() {
+        // Immediately hand off relay presence to native foreground daemon BEFORE WebView suspends!
+        NexVaultMeshDaemonService.setAppForeground(this, false);
+        super.onPause();
+    }
+
+    @Override
+    public void onDestroy() {
+        NexVaultMeshDaemonService.setAppForeground(this, false);
+        super.onDestroy();
+    }
 }

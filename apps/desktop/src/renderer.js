@@ -156,11 +156,15 @@
       }
     }
 
-    // Auto-lock setup with dynamic timeout
+    // Auto-lock setup with dynamic timeout (paused while hidden in Background Sync Daemon tray)
     (function setupAutoLock() {
       let last = Date.now();
       ['mousemove', 'keydown', 'click'].forEach(ev => window.addEventListener(ev, () => { last = Date.now(); }, { passive: true }));
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) last = Date.now();
+      });
       setInterval(() => {
+        if (document.hidden && latestDaemonStatus.enabled) return;
         const ws = document.getElementById('main-workspace');
         if (ws && ws.style.display !== 'none') {
           const minutes = getAutoLockMinutes();
