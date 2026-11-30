@@ -5,7 +5,7 @@
     "packages/*",
     "apps/*"
   ],
-  "version": "0.1.62",
+  "version": "0.1.63",
   "license": "GPL-3.0-or-later",
   "scripts": {
     "start": "npm run start:website",
