@@ -39,6 +39,8 @@ import {
   setBackgroundDaemonEnabled,
   getMeshDaemonStatus,
   requestDaemonNotificationPermission,
+  openDaemonNotificationSettings,
+  requestDaemonBatteryExemption,
   syncNativeMeshDaemonNotification,
   attachMeshDaemonNativeListeners,
   type MeshPeerStatus,
@@ -1889,6 +1891,7 @@ function App() {
   const [daemonEnabled, setDaemonEnabled] = useState<boolean>(() => getBackgroundDaemonEnabled());
   const [daemonRunning, setDaemonRunning] = useState(false);
   const [daemonNotifPerm, setDaemonNotifPerm] = useState(true);
+  const [daemonBatteryOk, setDaemonBatteryOk] = useState(true);
   const [lastMeshEvent, setLastMeshEvent] = useState<{ id: number; type: 'ping-ok' | 'rejected' | 'sync' | 'grant' | 'ack' | 'offline'; peerId: string; latencyMs?: number | null; reason?: string } | null>(null);
   const [gridLog, setGridLog] = useState<string[]>([]);
 
@@ -2115,17 +2118,52 @@ function App() {
     let hiddenAt: number | null = null;
     let lastActive = Date.now();
     const touch = () => { lastActive = Date.now(); };
+
+    // Start the Android Foreground Service immediately while the app is in foreground
+    // (like Bitdefender's always-on shield) so Android 12-16 never rejects it when backgrounded.
+    if (getBackgroundDaemonEnabled()) {
+      (async () => {
+        try {
+          const st = await getMeshDaemonStatus();
+          if (!st.notificationPermission) {
+            await requestDaemonNotificationPermission();
+          }
+          const res = await syncNativeMeshDaemonNotification('', true);
+          setDaemonRunning(res.running);
+          setDaemonNotifPerm(res.notificationPermission);
+          setDaemonBatteryOk(res.batteryOptimizationIgnored);
+        } catch {}
+      })();
+    }
+
     const onVisibility = async () => {
       if (document.hidden) {
         hiddenAt = Date.now();
+        // Only update notification status if already running; never call startForegroundService in background
         if (getBackgroundDaemonEnabled()) {
-          syncNativeMeshDaemonNotification('', true).then(res => setDaemonRunning(res.running)).catch(() => {});
+          syncNativeMeshDaemonNotification('', false).then(res => {
+            setDaemonRunning(res.running);
+          }).catch(() => {});
         }
       } else if (!getBackgroundDaemonEnabled() && hiddenAt && Date.now() - hiddenAt > 2 * 60 * 1000) {
         onLockVault();
       } else {
         hiddenAt = null;
         touch();
+        // Returning from Android Settings or other apps — refresh daemon permissions & ensure service is live
+        getMeshDaemonStatus().then(st => {
+          setDaemonEnabled(st.enabled);
+          setDaemonNotifPerm(st.notificationPermission);
+          setDaemonBatteryOk(st.batteryOptimizationIgnored);
+          if (st.enabled && !st.running) {
+            return syncNativeMeshDaemonNotification('', true).then(res => {
+              setDaemonRunning(res.running);
+              setDaemonNotifPerm(res.notificationPermission);
+              setDaemonBatteryOk(res.batteryOptimizationIgnored);
+            });
+          }
+          setDaemonRunning(st.running);
+        }).catch(() => {});
         // Returning from other apps (browser/login) — merge any freshly saved credentials!
         try {
           await mergeNativeAutofillCredentials();
@@ -2154,28 +2192,33 @@ function App() {
   // Attach native Android notification actions (Sync Now / Stop Daemon)
   useEffect(() => {
     let cleanup: (() => void) | null = null;
-    getMeshDaemonStatus().then(st => {
-      setDaemonEnabled(st.enabled);
-      setDaemonRunning(st.running);
-      setDaemonNotifPerm(st.notificationPermission);
-    }).catch(() => {});
+    const refreshDaemonStatus = () => {
+      getMeshDaemonStatus().then(st => {
+        setDaemonEnabled(st.enabled);
+        setDaemonRunning(st.running);
+        setDaemonNotifPerm(st.notificationPermission);
+        setDaemonBatteryOk(st.batteryOptimizationIgnored);
+      }).catch(() => {});
+    };
+    refreshDaemonStatus();
+    window.addEventListener('focus', refreshDaemonStatus);
 
     attachMeshDaemonNativeListeners(
       () => {
-        refreshVault(false);
-        refreshOTPs(false);
+        onSyncMeshMobile();
         syncNativeMeshDaemonNotification('● Synced from notification shade', false).catch(() => {});
       },
       () => {
+        // User explicitly tapped "Stop Daemon" inside the Android notification shade
+        try { localStorage.setItem('nexvault_background_daemon', 'false'); } catch {}
+        setDaemonEnabled(false);
         setDaemonRunning(false);
-        (window as any).nexVault?.stopNexGrid?.().catch(() => {});
-        setGridStatus('disconnected');
-        setRelayConnected(false);
-        showToast('Mesh daemon stopped');
+        showToast('Mesh sync daemon stopped');
       }
     ).then(fn => { cleanup = fn; }).catch(() => {});
 
     return () => {
+      window.removeEventListener('focus', refreshDaemonStatus);
       if (cleanup) cleanup();
     };
   }, []);
@@ -2185,10 +2228,17 @@ function App() {
     setDaemonEnabled(res.enabled);
     setDaemonRunning(res.running);
     setDaemonNotifPerm(res.notificationPermission);
+    setDaemonBatteryOk(res.batteryOptimizationIgnored);
     if (res.enabled) {
-      showToast(res.notificationPermission
-        ? 'Background Mesh Daemon enabled · Notification live'
-        : 'Daemon enabled · Grant notification permission to show status');
+      if (res.error) {
+        showToast(`Daemon permission needed: ${res.error}`);
+      } else if (!res.notificationPermission) {
+        showToast('Daemon ON · Tap "Allow Notifications" below to show status card');
+      } else if (res.running) {
+        showToast('Always-On Mesh Sync active · Status card live in notification panel');
+      } else {
+        showToast('Background Mesh Daemon enabled');
+      }
       log('Background Mesh Daemon enabled.');
     } else {
       showToast('Background Mesh Daemon disabled');
@@ -2202,9 +2252,21 @@ function App() {
     if (granted) {
       const res = await syncNativeMeshDaemonNotification('', true);
       setDaemonRunning(res.running);
-      showToast('Notification permission granted · Daemon card live!');
+      setDaemonBatteryOk(res.batteryOptimizationIgnored);
+      showToast('Notifications allowed · Mesh Sync card is now live!');
     } else {
-      showToast('Allow Notifications in Android Settings > Apps > NexVault');
+      showToast('Opening Android Notification Settings for NextVault...');
+      await openDaemonNotificationSettings();
+    }
+  }
+
+  async function onGrantDaemonBatteryExemption() {
+    const alreadyIgnored = await requestDaemonBatteryExemption();
+    if (alreadyIgnored) {
+      setDaemonBatteryOk(true);
+      showToast('Unrestricted background battery already enabled');
+    } else {
+      showToast('Select "Allow" so Android keeps Mesh Sync running in background');
     }
   }
 
@@ -2607,10 +2669,11 @@ function App() {
         log('NexGrid connected to relay.');
         loadDevices();
         if (getBackgroundDaemonEnabled()) {
-          requestDaemonNotificationPermission().then(granted => {
-            setDaemonNotifPerm(granted);
-            return syncNativeMeshDaemonNotification('', true);
-          }).then(st => setDaemonRunning(st.running)).catch(() => {});
+          syncNativeMeshDaemonNotification('', true).then(st => {
+            setDaemonRunning(st.running);
+            setDaemonNotifPerm(st.notificationPermission);
+            setDaemonBatteryOk(st.batteryOptimizationIgnored);
+          }).catch(() => {});
         }
       } else {
         setGridStatus('disconnected');
@@ -3941,15 +4004,15 @@ function App() {
                   </Card>
 
                   {/* Background Mesh Daemon & Styled Notification Card */}
-                  <Card style={{ marginBottom: '1rem', borderColor: daemonEnabled ? 'rgba(16, 185, 129, 0.35)' : 'var(--nv-border)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                  <Card style={{ marginBottom: '1rem', borderColor: daemonRunning ? 'rgba(16, 185, 129, 0.4)' : 'var(--nv-border)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.55rem' }}>
                       <div>
                         <div style={{ fontWeight: 700, color: '#fff', fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                           <span>⚡</span>
-                          <span>Background Sync Daemon</span>
+                          <span>Always-On Mesh Sync Daemon</span>
                         </div>
                         <div style={{ fontSize: '0.7rem', color: 'var(--nv-muted)', marginTop: '2px' }}>
-                          Keeps encrypted P2P sync alive when you leave the app normally
+                          Stays active in your notification panel watching for vault sync (like antivirus shield)
                         </div>
                       </div>
                       <label className="nv-switch" title="Toggle Background Mesh Daemon">
@@ -3967,33 +4030,62 @@ function App() {
                       <div className="nv-daemon-notif-top">
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
                           <Shield size={16} />
-                          <span style={{ fontWeight: 700, color: '#f8fafc', fontSize: '0.78rem' }}>NextVault Mesh Daemon</span>
+                          <span style={{ fontWeight: 700, color: '#f8fafc', fontSize: '0.78rem' }}>NextVault Mesh Sync</span>
                         </div>
-                        <span className={`nv-badge ${daemonRunning && relayConnected ? 'success' : ''}`} style={{ fontSize: '0.6rem', padding: '1px 7px' }}>
-                          {daemonRunning && relayConnected
-                            ? `LIVE · ${meshPeers.filter(p => p.online).length} PEER${meshPeers.filter(p => p.online).length === 1 ? '' : 'S'}`
-                            : (daemonEnabled ? 'STANDBY' : 'OFF')}
+                        <span className={`nv-badge ${daemonRunning ? 'success' : ''}`} style={{ fontSize: '0.6rem', padding: '1px 7px' }}>
+                          {daemonRunning
+                            ? (relayConnected && meshPeers.filter(p => p.online).length > 0
+                              ? `LIVE · ${meshPeers.filter(p => p.online).length} PEER${meshPeers.filter(p => p.online).length === 1 ? '' : 'S'}`
+                              : 'ACTIVE')
+                            : (daemonEnabled ? 'STARTING' : 'OFF')}
                         </span>
                       </div>
                       <div className="nv-daemon-notif-slogan">
                         “{DAEMON_SLOGAN}”
                       </div>
                       <div className="nv-daemon-notif-meta">
-                        {relayConnected
-                          ? `● ${meshPeers.filter(p => p.online).length} peer(s) online · X25519 Encrypted Tunnel`
-                          : '○ Waiting for relay · Local enclave ready'}
+                        {!daemonEnabled
+                          ? '○ Daemon turned off · Toggle ON to keep sync active in background'
+                          : relayConnected && meshPeers.filter(p => p.online).length > 0
+                            ? `● Watching your mesh · ${meshPeers.filter(p => p.online).length} peer(s) synced live`
+                            : relayConnected
+                              ? '● Always-on sync active · Listening for your devices'
+                              : '● Sync daemon active · Waiting to reconnect to mesh'}
                       </div>
                     </div>
 
-                    {!daemonNotifPerm && daemonEnabled && (
-                      <button
-                        className="nv-btn nv-btn-accent nv-btn-sm"
-                        style={{ marginTop: '0.6rem', width: '100%' }}
-                        onClick={onGrantDaemonNotifPermission}
-                      >
-                        Allow Notification Card (Android 13+)
-                      </button>
-                    )}
+                    {/* Required Android Background Permissions Checklist */}
+                    <div style={{ marginTop: '0.65rem', padding: '0.6rem 0.7rem', background: 'var(--nv-bg-2)', borderRadius: 'var(--nv-radius-sm)', border: '1px solid var(--nv-border)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                      <div style={{ fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--nv-text-secondary)' }}>
+                        Android Background Permissions
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                        <div>
+                          <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#fff' }}>1. Notification Status Card</div>
+                          <div style={{ fontSize: '0.66rem', color: 'var(--nv-muted)' }}>Shows live sync status in the notification panel</div>
+                        </div>
+                        {daemonNotifPerm ? (
+                          <span className="nv-badge success" style={{ fontSize: '0.62rem' }}>✓ Allowed</span>
+                        ) : (
+                          <button className="nv-btn nv-btn-accent nv-btn-sm" style={{ fontSize: '0.68rem', padding: '0.25rem 0.6rem' }} onClick={onGrantDaemonNotifPermission}>
+                            Allow
+                          </button>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '0.45rem' }}>
+                        <div>
+                          <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#fff' }}>2. Unrestricted Background Battery</div>
+                          <div style={{ fontSize: '0.66rem', color: 'var(--nv-muted)' }}>Prevents Android from sleeping sync when you leave the app</div>
+                        </div>
+                        {daemonBatteryOk ? (
+                          <span className="nv-badge success" style={{ fontSize: '0.62rem' }}>✓ Unrestricted</span>
+                        ) : (
+                          <button className="nv-btn nv-btn-ghost nv-btn-sm" style={{ fontSize: '0.68rem', padding: '0.25rem 0.6rem', borderColor: 'rgba(16, 185, 129, 0.45)', color: '#34d399' }} onClick={onGrantDaemonBatteryExemption}>
+                            Allow
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </Card>
 
                   {/* Pair with 6-digit Code */}
@@ -4667,15 +4759,15 @@ function App() {
                   </Card>
 
                   {/* Background Mesh Sync Daemon Card */}
-                  <Card style={{ marginBottom: '1rem', borderColor: daemonEnabled ? 'rgba(16, 185, 129, 0.35)' : 'var(--nv-border)' }}>
+                  <Card style={{ marginBottom: '1rem', borderColor: daemonRunning ? 'rgba(16, 185, 129, 0.4)' : 'var(--nv-border)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.45rem' }}>
                       <div>
                         <div style={{ fontWeight: 600, color: '#fff', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                           <span>⚡</span>
-                          <span>Background Mesh Sync Daemon</span>
+                          <span>Always-On Mesh Sync Daemon</span>
                         </div>
                         <div style={{ fontSize: '0.72rem', color: 'var(--nv-muted)', marginTop: '2px' }}>
-                          Runs an ongoing encrypted sync service when you leave the app normally (stops cleanly on Force Stop / Lock).
+                          Stays active in your notification panel watching for encrypted vault sync (stops cleanly on Force Stop / Lock).
                         </div>
                       </div>
                       <label className="nv-switch" title="Toggle Background Mesh Daemon">
@@ -4689,27 +4781,38 @@ function App() {
                     </div>
                     <div className="nv-daemon-notif-preview" style={{ marginTop: '0.5rem' }}>
                       <div className="nv-daemon-notif-top">
-                        <span style={{ fontWeight: 700, color: '#f8fafc', fontSize: '0.76rem' }}>NextVault Mesh Daemon</span>
-                        <span className={`nv-badge ${daemonRunning && relayConnected ? 'success' : ''}`} style={{ fontSize: '0.58rem', padding: '1px 7px' }}>
-                          {daemonRunning && relayConnected ? 'LIVE' : (daemonEnabled ? 'STANDBY' : 'OFF')}
+                        <span style={{ fontWeight: 700, color: '#f8fafc', fontSize: '0.76rem' }}>NextVault Mesh Sync</span>
+                        <span className={`nv-badge ${daemonRunning ? 'success' : ''}`} style={{ fontSize: '0.58rem', padding: '1px 7px' }}>
+                          {daemonRunning ? (relayConnected ? 'LIVE' : 'ACTIVE') : (daemonEnabled ? 'STARTING' : 'OFF')}
                         </span>
                       </div>
                       <div className="nv-daemon-notif-slogan">“{DAEMON_SLOGAN}”</div>
                       <div className="nv-daemon-notif-meta">
-                        {relayConnected
-                          ? `● ${meshPeers.filter(p => p.online).length} peer(s) online · Persistent notification active`
-                          : '○ Waiting for NexGrid relay · Local enclave ready'}
+                        {!daemonEnabled
+                          ? '○ Daemon turned off'
+                          : relayConnected && meshPeers.filter(p => p.online).length > 0
+                            ? `● Watching your mesh · ${meshPeers.filter(p => p.online).length} peer(s) synced live`
+                            : relayConnected
+                              ? '● Always-on sync active · Listening for your devices'
+                              : '● Sync daemon active · Waiting to reconnect to mesh'}
                       </div>
                     </div>
-                    {!daemonNotifPerm && daemonEnabled && (
+                    <div style={{ display: 'flex', gap: '0.45rem', marginTop: '0.6rem', flexWrap: 'wrap' }}>
                       <button
-                        className="nv-btn nv-btn-accent nv-btn-sm"
-                        style={{ marginTop: '0.6rem', width: '100%' }}
-                        onClick={onGrantDaemonNotifPermission}
+                        className={`nv-btn nv-btn-sm ${daemonNotifPerm ? 'nv-btn-ghost' : 'nv-btn-accent'}`}
+                        style={{ flex: 1, fontSize: '0.7rem' }}
+                        onClick={daemonNotifPerm ? openDaemonNotificationSettings : onGrantDaemonNotifPermission}
                       >
-                        Allow Notification Card (Android 13+)
+                        {daemonNotifPerm ? '✓ Notifications Allowed' : 'Allow Notifications'}
                       </button>
-                    )}
+                      <button
+                        className={`nv-btn nv-btn-sm ${daemonBatteryOk ? 'nv-btn-ghost' : 'nv-btn-accent'}`}
+                        style={{ flex: 1, fontSize: '0.7rem' }}
+                        onClick={onGrantDaemonBatteryExemption}
+                      >
+                        {daemonBatteryOk ? '✓ Battery Unrestricted' : 'Unrestricted Battery'}
+                      </button>
+                    </div>
                   </Card>
 
                   {/* Inactivity Auto-Lock Setting Card */}

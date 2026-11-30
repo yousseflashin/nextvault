@@ -45,11 +45,29 @@ const AutofillBridge = registerPlugin<{
 export const DAEMON_SLOGAN = 'Zero-Knowledge. Always in Sync. Nowhere in the Cloud.';
 
 const MeshDaemon = registerPlugin<{
-  startDaemon(options: { peerCount: number; relayConnected: boolean; statusText?: string }): Promise<{ running: boolean; notificationPermission?: boolean }>;
-  updateStatus(options: { peerCount: number; relayConnected: boolean; statusText?: string }): Promise<{ running: boolean }>;
+  startDaemon(options: { peerCount: number; relayConnected: boolean; statusText?: string }): Promise<{
+    running: boolean;
+    notificationPermission?: boolean;
+    batteryOptimizationIgnored?: boolean;
+    error?: string;
+  }>;
+  updateStatus(options: { peerCount: number; relayConnected: boolean; statusText?: string }): Promise<{
+    running: boolean;
+    notificationPermission?: boolean;
+    batteryOptimizationIgnored?: boolean;
+  }>;
   stopDaemon(): Promise<{ running: boolean }>;
-  getStatus(): Promise<{ running: boolean; peerCount: number; relayConnected: boolean; notificationPermission: boolean; slogan?: string }>;
+  getStatus(): Promise<{
+    running: boolean;
+    peerCount: number;
+    relayConnected: boolean;
+    notificationPermission: boolean;
+    batteryOptimizationIgnored?: boolean;
+    slogan?: string;
+  }>;
   requestNotificationPermission(): Promise<{ granted: boolean }>;
+  openNotificationSettings(): Promise<void>;
+  requestBatteryOptimizationExemption(): Promise<{ ignored: boolean; opened?: boolean }>;
   addListener(eventName: 'syncRequested' | 'daemonStopped', listenerFunc: (data: any) => void): Promise<{ remove: () => Promise<void> }>;
 }>('MeshDaemon');
 
@@ -69,14 +87,16 @@ export async function getMeshDaemonStatus(): Promise<{
   enabled: boolean;
   running: boolean;
   notificationPermission: boolean;
+  batteryOptimizationIgnored: boolean;
   slogan: string;
 }> {
   const enabled = getBackgroundDaemonEnabled();
   if (!isAndroidNative()) {
     return {
       enabled,
-      running: enabled && isVaultUnlocked() && isRelayOpen(),
+      running: enabled && isVaultUnlocked(),
       notificationPermission: true,
+      batteryOptimizationIgnored: true,
       slogan: DAEMON_SLOGAN
     };
   }
@@ -86,10 +106,17 @@ export async function getMeshDaemonStatus(): Promise<{
       enabled,
       running: Boolean(res?.running),
       notificationPermission: res?.notificationPermission !== false,
+      batteryOptimizationIgnored: res?.batteryOptimizationIgnored !== false,
       slogan: res?.slogan || DAEMON_SLOGAN
     };
   } catch {
-    return { enabled, running: false, notificationPermission: true, slogan: DAEMON_SLOGAN };
+    return {
+      enabled,
+      running: false,
+      notificationPermission: true,
+      batteryOptimizationIgnored: false,
+      slogan: DAEMON_SLOGAN
+    };
   }
 }
 
@@ -103,16 +130,45 @@ export async function requestDaemonNotificationPermission(): Promise<boolean> {
   }
 }
 
-export async function syncNativeMeshDaemonNotification(customStatusText = '', autoStart = false): Promise<{ running: boolean; notificationPermission: boolean }> {
+export async function openDaemonNotificationSettings(): Promise<void> {
+  if (!isAndroidNative()) return;
+  try {
+    await MeshDaemon.openNotificationSettings();
+  } catch {}
+}
+
+export async function requestDaemonBatteryExemption(): Promise<boolean> {
+  if (!isAndroidNative()) return true;
+  try {
+    const res = await MeshDaemon.requestBatteryOptimizationExemption();
+    return Boolean(res?.ignored);
+  } catch {
+    return false;
+  }
+}
+
+export async function syncNativeMeshDaemonNotification(
+  customStatusText = '',
+  autoStart = false
+): Promise<{
+  running: boolean;
+  notificationPermission: boolean;
+  batteryOptimizationIgnored: boolean;
+  error?: string;
+}> {
   const enabled = getBackgroundDaemonEnabled();
   const snapshot = getMeshStatusSnapshot();
   const peerCount = snapshot.peers.filter(p => p.online && snapshot.relayConnected).length;
   if (!isAndroidNative()) {
-    return { running: enabled && isVaultUnlocked(), notificationPermission: true };
+    return {
+      running: enabled && isVaultUnlocked(),
+      notificationPermission: true,
+      batteryOptimizationIgnored: true
+    };
   }
   if (!enabled || !isVaultUnlocked()) {
     try { await MeshDaemon.stopDaemon(); } catch {}
-    return { running: false, notificationPermission: true };
+    return { running: false, notificationPermission: true, batteryOptimizationIgnored: false };
   }
   try {
     const current = await MeshDaemon.getStatus();
@@ -122,7 +178,11 @@ export async function syncNativeMeshDaemonNotification(customStatusText = '', au
         relayConnected: snapshot.relayConnected,
         statusText: customStatusText
       });
-      return { running: Boolean(res?.running), notificationPermission: current.notificationPermission !== false };
+      return {
+        running: Boolean(res?.running),
+        notificationPermission: (res?.notificationPermission ?? current.notificationPermission) !== false,
+        batteryOptimizationIgnored: (res?.batteryOptimizationIgnored ?? current.batteryOptimizationIgnored) !== false
+      };
     }
     if (autoStart) {
       const res = await MeshDaemon.startDaemon({
@@ -130,11 +190,25 @@ export async function syncNativeMeshDaemonNotification(customStatusText = '', au
         relayConnected: snapshot.relayConnected,
         statusText: customStatusText
       });
-      return { running: Boolean(res?.running), notificationPermission: res?.notificationPermission !== false };
+      return {
+        running: Boolean(res?.running),
+        notificationPermission: res?.notificationPermission !== false,
+        batteryOptimizationIgnored: res?.batteryOptimizationIgnored !== false,
+        error: res?.error
+      };
     }
-    return { running: false, notificationPermission: current?.notificationPermission !== false };
-  } catch {
-    return { running: false, notificationPermission: true };
+    return {
+      running: false,
+      notificationPermission: current?.notificationPermission !== false,
+      batteryOptimizationIgnored: current?.batteryOptimizationIgnored !== false
+    };
+  } catch (err: any) {
+    return {
+      running: false,
+      notificationPermission: true,
+      batteryOptimizationIgnored: false,
+      error: err?.message
+    };
   }
 }
 
@@ -149,20 +223,30 @@ export async function setBackgroundDaemonEnabled(enabled: boolean): Promise<{
   enabled: boolean;
   running: boolean;
   notificationPermission: boolean;
+  batteryOptimizationIgnored: boolean;
+  error?: string;
 }> {
   if (typeof localStorage !== 'undefined') {
     localStorage.setItem(DAEMON_STORAGE_KEY, String(Boolean(enabled)));
   }
   if (!enabled) {
     await stopNativeMeshDaemon();
-    return { enabled: false, running: false, notificationPermission: true };
+    const st = await getMeshDaemonStatus();
+    return {
+      enabled: false,
+      running: false,
+      notificationPermission: st.notificationPermission,
+      batteryOptimizationIgnored: st.batteryOptimizationIgnored
+    };
   }
   const granted = await requestDaemonNotificationPermission();
   const res = await syncNativeMeshDaemonNotification('', true);
   return {
     enabled: true,
     running: res.running,
-    notificationPermission: granted && res.notificationPermission
+    notificationPermission: granted && res.notificationPermission,
+    batteryOptimizationIgnored: res.batteryOptimizationIgnored,
+    error: res.error
   };
 }
 
@@ -2231,7 +2315,6 @@ export function initMobileVault() {
       failAllPendingPings('NexGrid stopped');
       currentCallbacks?.onStatusChange?.('disconnected');
       currentCallbacks?.onLog?.('NexGrid stopped.');
-      stopNativeMeshDaemon().catch(() => {});
       emitMeshPeersUpdate();
       return { success: true };
     },
