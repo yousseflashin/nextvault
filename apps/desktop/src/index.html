@@ -1036,15 +1036,16 @@
                   <div style="font-size: 0.72rem; color: var(--nv-muted); margin-top: 2px;" id="security-deadline-target">Deadline: Calculating...</div>
                 </div>
               </div>
-              <button class="nv-btn nv-btn-sm" onclick="checkInSecurityNow()" title="Confirm check-in and reset 24-hour heartbeat">
+              <button class="nv-btn nv-btn-sm" id="security-checkin-btn" onclick="checkInSecurityNow()" title="Confirm manual check-in (standalone single-device mode only)">
                 🔄 Check-In Now
               </button>
+              <span class="nv-badge success" id="security-mesh-lock-badge" style="display: none;">🔒 Mesh-Locked</span>
             </div>
 
             <!-- Mesh Quorum Extension Controls -->
             <div style="padding: 1rem; background: var(--nv-surface-2); border-radius: var(--nv-radius-sm); border: 1px solid var(--nv-border);">
               <div style="font-weight: 600; font-size: 0.85rem; color: #fff; margin-bottom: 0.35rem;">Request Offline Security Extension</div>
-              <p style="font-size: 0.75rem; color: var(--nv-muted); margin-bottom: 0.85rem;">
+              <p style="font-size: 0.75rem; color: var(--nv-muted); margin-bottom: 0.85rem;" id="security-mesh-lock-note">
                 Traveling offline? Request an extension approved by paired nodes in your NexGrid mesh.
               </p>
               <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
@@ -1057,7 +1058,7 @@
                 <button class="nv-btn nv-btn-accent nv-btn-sm" type="button" onclick="requestSecurityExtension(false)">
                   🌐 Request Mesh Peer Approval
                 </button>
-                <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="requestSecurityExtension(true)" title="For single standalone devices without mesh peers">
+                <button class="nv-btn nv-btn-ghost nv-btn-sm" id="security-standalone-ext-btn" type="button" onclick="requestSecurityExtension(true)" title="For single standalone devices without mesh peers">
                   Standalone Grace Extension
                 </button>
               </div>

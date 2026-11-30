@@ -314,6 +314,7 @@ export interface MobileVaultState {
   x25519SecretKey: string; // Mobile's X25519 secret key (base64)
   relayUrl: string;
   trustedPeers: (string | TrustedPeerInfo)[];
+  meshEnrolled?: boolean;
   passwords: StoredCredential[];
   otps: StoredOTP[];
   deletedRecords?: { service: string; type: 'password' | 'otp'; deletedAt: number; logicalCounter?: number; peerId?: string }[];
@@ -327,6 +328,32 @@ export function isPeerTrusted(peerId: string, state: MobileVaultState): boolean 
     if (typeof p === 'string') return p === peerId;
     return p && p.deviceId === peerId;
   });
+}
+
+const MESH_ENROLLED_KEY = 'nexvault_mesh_enrolled';
+
+export function isMobileMeshEnrolled(state: MobileVaultState | null = loadVault()): boolean {
+  if (state?.meshEnrolled) return true;
+  if (state?.trustedPeers && state.trustedPeers.length > 0) {
+    state.meshEnrolled = true;
+    try { if (typeof localStorage !== 'undefined') localStorage.setItem(MESH_ENROLLED_KEY, 'true'); } catch {}
+    return true;
+  }
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(MESH_ENROLLED_KEY) === 'true') {
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+export function markMobileMeshEnrolled(state: MobileVaultState | null = loadVault()) {
+  if (state) state.meshEnrolled = true;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(MESH_ENROLLED_KEY, 'true');
+    }
+  } catch {}
 }
 
 export function addTrustedPeer(peer: { deviceId: string; publicKey?: string; deviceName?: string }, state: MobileVaultState) {
@@ -346,16 +373,26 @@ export function addTrustedPeer(peer: { deviceId: string; publicKey?: string; dev
   } else {
     state.trustedPeers.push(entry);
   }
+  markMobileMeshEnrolled(state);
   saveVault(state);
 }
 
-export function removeTrustedPeer(peerId: string, state: MobileVaultState) {
-  if (!state.trustedPeers) return;
-  state.trustedPeers = state.trustedPeers.filter((p: any) => {
+export function removeTrustedPeer(peerId: string, state: MobileVaultState): { success: boolean; error?: string } {
+  if (!state.trustedPeers) return { success: true };
+  const remaining = state.trustedPeers.filter((p: any) => {
     if (typeof p === 'string') return p !== peerId;
     return p && p.deviceId !== peerId;
   });
+  // Anti-bypass rule: once a mesh exists, cannot drop the last peer to take the app out of the mesh.
+  if (isMobileMeshEnrolled(state) && remaining.length === 0) {
+    return {
+      success: false,
+      error: 'Cannot remove the last peer and take this app out of an active mesh.'
+    };
+  }
+  state.trustedPeers = remaining;
   saveVault(state);
+  return { success: true };
 }
 
 export interface PeerExtensionRequest {
@@ -523,8 +560,17 @@ export function getMeshStatusSnapshot(): MeshStatusSnapshot {
 }
 
 function emitMeshPeersUpdate() {
+  const snapshot = getMeshStatusSnapshot();
+  if (isVaultUnlocked()) {
+    const onlineCount = snapshot.peers.filter(p => p.online && snapshot.relayConnected).length;
+    if (onlineCount > 0) {
+      recordMobileMeshContact();
+    } else if (isMobileMeshEnrolled()) {
+      markMobileMeshIsolated();
+    }
+  }
   try {
-    currentCallbacks?.onPeersUpdated?.(getMeshStatusSnapshot());
+    currentCallbacks?.onPeersUpdated?.(snapshot);
   } catch {}
   if (isVaultUnlocked() && getBackgroundDaemonEnabled()) {
     syncNativeMeshDaemonNotification('', false).catch(() => {});
@@ -805,29 +851,131 @@ export function getOfflineSecurityDeadline(): number {
   return defaultDeadline;
 }
 
-export function touchOfflineHeartbeat() {
-  if (typeof localStorage === 'undefined') return;
+function getGraceWindowMs(): number {
   const policy = getSecurityPolicy();
-  const graceMs = policy.relaxedOfflineCheckin && policy.offlineGraceDays > 1
+  return policy.relaxedOfflineCheckin && policy.offlineGraceDays > 1
     ? policy.offlineGraceDays * 24 * 60 * 60 * 1000
     : DEFAULT_OFFLINE_WINDOW_MS;
-  const newDeadline = Date.now() + graceMs;
-  localStorage.setItem('nexvault_offline_deadline', new Date(newDeadline).toISOString());
+}
+
+function isMobileMeshCurrentlyReachable(): boolean {
+  if (!isRelayOpen()) return false;
+  const state = loadVault();
+  if (!state) return false;
+  const localId = state.devicePublicKey;
+  for (const pid of onlinePeers.keys()) {
+    if (pid && pid !== localId) return true;
+  }
+  return false;
+}
+
+function refreshMobileTokenExpiry(minMs = 30 * 24 * 60 * 60 * 1000) {
+  const state = loadVault();
+  if (!state) return;
+  const existingMs = state.expiresAt ? new Date(state.expiresAt).getTime() : 0;
+  const targetMs = Math.max(Number.isFinite(existingMs) ? existingMs : 0, Date.now() + minMs);
+  if (!Number.isFinite(existingMs) || targetMs > existingMs + 60 * 60 * 1000) {
+    state.expiresAt = new Date(targetMs).toISOString();
+    persistEncrypted(state);
+  }
+}
+
+export function recordMobileMeshContact() {
+  if (typeof localStorage === 'undefined') return;
+  const now = Date.now();
+  const graceMs = getGraceWindowMs();
+  const existing = localStorage.getItem('nexvault_offline_deadline');
+  const existingMs = existing ? new Date(existing).getTime() : 0;
+  const nextDeadline = Math.max(Number.isFinite(existingMs) ? existingMs : 0, now + graceMs);
+  localStorage.setItem('nexvault_offline_deadline', new Date(nextDeadline).toISOString());
+  localStorage.setItem('nexvault_last_mesh_contact', new Date(now).toISOString());
+  localStorage.removeItem('nexvault_isolated_since');
+  refreshMobileTokenExpiry(Math.max(30 * 24 * 60 * 60 * 1000, nextDeadline - now));
+}
+
+export function markMobileMeshIsolated() {
+  if (typeof localStorage === 'undefined') return;
+  if (!isMobileMeshEnrolled()) return;
+  if (!localStorage.getItem('nexvault_isolated_since')) {
+    localStorage.setItem('nexvault_isolated_since', new Date().toISOString());
+  }
+  if (!localStorage.getItem('nexvault_offline_deadline')) {
+    localStorage.setItem('nexvault_offline_deadline', new Date(Date.now() + getGraceWindowMs()).toISOString());
+  }
+}
+
+export function touchOfflineHeartbeat() {
+  if (typeof localStorage === 'undefined') return;
+  // In a mesh, unlocking offline must NOT reset the isolation timer — only reaching a peer does!
+  if (isMobileMeshEnrolled() && !isMobileMeshCurrentlyReachable()) {
+    markMobileMeshIsolated();
+    return;
+  }
+  const newDeadline = Date.now() + getGraceWindowMs();
+  const existing = localStorage.getItem('nexvault_offline_deadline');
+  const existingMs = existing ? new Date(existing).getTime() : 0;
+  const nextMs = Math.max(Number.isFinite(existingMs) ? existingMs : 0, newDeadline);
+  localStorage.setItem('nexvault_offline_deadline', new Date(nextMs).toISOString());
+  refreshMobileTokenExpiry();
+}
+
+export function manualMobileCheckIn(): { success: boolean; timerPaused?: boolean; error?: string; deadline?: string } {
+  const inMesh = isMobileMeshEnrolled();
+  const reachable = isMobileMeshCurrentlyReachable();
+  if (inMesh) {
+    if (reachable) {
+      recordMobileMeshContact();
+      return {
+        success: true,
+        timerPaused: true,
+        deadline: new Date(getOfflineSecurityDeadline()).toISOString()
+      };
+    }
+    return {
+      success: false,
+      error: 'This device belongs to an active mesh. Reach a paired peer or request a peer extension — manual standalone check-in is disabled.'
+    };
+  }
+  const newDeadline = new Date(Date.now() + getGraceWindowMs()).toISOString();
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem('nexvault_offline_deadline', newDeadline);
+  }
+  refreshMobileTokenExpiry();
+  return { success: true, deadline: newDeadline };
 }
 
 export function getSecurityWindowStatus() {
   const deadline = getOfflineSecurityDeadline();
   const now = Date.now();
-  const remainingSeconds = Math.max(0, Math.floor((deadline - now) / 1000));
+  const meshEnrolled = isMobileMeshEnrolled();
+  const meshReachable = isMobileMeshCurrentlyReachable();
+  const timerPaused = Boolean(meshEnrolled && meshReachable);
+  const rawRemaining = Math.max(0, Math.floor((deadline - now) / 1000));
+  const remainingSeconds = timerPaused ? Math.max(Math.floor(getGraceWindowMs() / 1000), rawRemaining) : rawRemaining;
+  const isolatedSince = typeof localStorage !== 'undefined' ? localStorage.getItem('nexvault_isolated_since') : null;
+  const lastMeshContactAt = typeof localStorage !== 'undefined' ? localStorage.getItem('nexvault_last_mesh_contact') : null;
   return {
-    isWithinWindow: remainingSeconds > 0,
+    isWithinWindow: timerPaused ? true : remainingSeconds > 0,
     deadline: new Date(deadline).toISOString(),
     remainingSeconds,
-    isExpired: remainingSeconds <= 0
+    isExpired: timerPaused ? false : remainingSeconds <= 0,
+    meshEnrolled,
+    meshReachable,
+    timerPaused,
+    isolatedSince,
+    lastMeshContactAt,
+    canManualExtend: !meshEnrolled,
+    canLeaveMesh: !meshEnrolled
   };
 }
 
-export function extendOfflineSecurityWindow(duration: string): { success: boolean; duration: string; expiresAt: string } {
+export function extendOfflineSecurityWindow(duration: string): { success: boolean; duration?: string; expiresAt?: string; error?: string } {
+  if (isMobileMeshEnrolled()) {
+    return {
+      success: false,
+      error: 'This device belongs to an active mesh. Manual standalone extensions are disabled — another mesh peer must approve or grant the extension.'
+    };
+  }
   const durations: Record<string, number> = {
     '1week': 7 * 24 * 60 * 60 * 1000,
     '1month': 30 * 24 * 60 * 60 * 1000,
@@ -839,6 +987,7 @@ export function extendOfflineSecurityWindow(duration: string): { success: boolea
   if (typeof localStorage !== 'undefined') {
     localStorage.setItem('nexvault_offline_deadline', expiresAt);
   }
+  refreshMobileTokenExpiry(Math.max(30 * 24 * 60 * 60 * 1000, ms));
   return { success: true, duration, expiresAt };
 }
 
@@ -1018,6 +1167,9 @@ export function emergencyNukeVault() {
     localStorage.removeItem('nexvault_relay_url');
     localStorage.removeItem('nexvault_offline_deadline');
     localStorage.removeItem('nexvault_autolock_minutes');
+    localStorage.removeItem(MESH_ENROLLED_KEY);
+    localStorage.removeItem('nexvault_isolated_since');
+    localStorage.removeItem('nexvault_last_mesh_contact');
   }
   if (typeof sessionStorage !== 'undefined') {
     sessionStorage.clear();
@@ -1976,23 +2128,34 @@ export function initMobileVault() {
         throw new Error('Invalid bootstrap token signature');
       }
 
-      if (expiresAt && Date.now() >= new Date(expiresAt).getTime()) {
+      const env = readEnvelope();
+      const legacy = env ? null : readLegacyVault();
+      const isExistingLocalVault = Boolean(env || legacy);
+
+      // Only enforce bootstrap token expiresAt when enrolling a brand-new mobile device.
+      // An already-initialized local vault uses the mesh-aware offline isolation timer instead.
+      if (!isExistingLocalVault && expiresAt && Date.now() >= new Date(expiresAt).getTime()) {
         throw new Error('Bootstrap token is expired');
       }
 
       lockVault();
       isManuallyStopped = false;
-      const env = readEnvelope();
-      const legacy = env ? null : readLegacyVault();
 
       if (env) {
         const unlockedState = await unlockEnvelope(password, env);
-        // Adopt verified bootstrap token updates (e.g. renewed expiry or re-linked desktop room)
+        // Adopt verified bootstrap token updates and keep local token expiry fresh
+        const refreshedExpiry = new Date(Math.max(
+          expiresAt ? (new Date(expiresAt).getTime() || 0) : 0,
+          Date.now() + 30 * 24 * 60 * 60 * 1000
+        )).toISOString();
         if (tokenId && publicKey && signature) {
           unlockedState.tokenId = tokenId;
           unlockedState.publicKey = publicKey;
           unlockedState.signature = signature;
-          if (expiresAt) unlockedState.expiresAt = expiresAt;
+          unlockedState.expiresAt = refreshedExpiry;
+        }
+        if (unlockedState.trustedPeers && unlockedState.trustedPeers.length > 0) {
+          markMobileMeshEnrolled(unlockedState);
         }
         persistEncrypted(unlockedState);
       } else if (legacy) {
@@ -2000,6 +2163,10 @@ export function initMobileVault() {
         const check = await legacyDeriveKey(password, legacy.publicKey);
         if (legacy.derivedKeyHash !== check) throw new Error('Invalid master password');
         legacy.derivedKeyHash = '';
+        legacy.expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+        if (legacy.trustedPeers && legacy.trustedPeers.length > 0) {
+          markMobileMeshEnrolled(legacy);
+        }
         await startSession(password, legacy);
       } else {
         const { devicePublicKey, deviceSecretKey, x25519PublicKey, x25519SecretKey } = getOrCreateMobileDeviceKeys();
@@ -2920,9 +3087,8 @@ export function initMobileVault() {
 
     async removeTrustedDevice(deviceId: string) {
       const state = loadVault();
-      if (!state) return { success: false };
-      removeTrustedPeer(deviceId, state);
-      return { success: true };
+      if (!state) return { success: false, error: 'Vault is locked' };
+      return removeTrustedPeer(deviceId, state);
     },
 
     async getRelayUrl() {

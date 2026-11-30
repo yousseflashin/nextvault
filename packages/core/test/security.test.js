@@ -181,4 +181,77 @@ describe('NexVault Security', () => {
     expect(targetStatus.extension.duration).toBe('1month');
     expect(targetStatus.extension.grantedBy).toBeDefined();
   });
+
+  test('should NOT reject existing local vault with expired bootstrap expiresAt and should refresh it', async () => {
+    security.store.clear();
+    const created = security.initializeNewUser('localuser', 'secret123');
+    const oldExpiredDate = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000).toISOString();
+
+    const result = await security.initializeExistingUser(
+      created.bootstrapToken.tokenId,
+      created.bootstrapToken.publicKey,
+      created.bootstrapToken.signature,
+      'secret123',
+      oldExpiredDate
+    );
+
+    expect(result.success).toBe(true);
+    const refreshed = security.getToken();
+    expect(new Date(refreshed.expiresAt).getTime()).toBeGreaterThan(Date.now());
+  });
+
+  test('should still reject expired bootstrap token on a brand-new uninitialized device', async () => {
+    const origin = new NexVaultSecurity();
+    origin.store.clear();
+    const created = origin.initializeNewUser('originuser', 'secret123');
+    const oldExpiredDate = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString();
+
+    security.store.clear();
+    await expect(
+      security.initializeExistingUser(
+        created.bootstrapToken.tokenId,
+        created.bootstrapToken.publicKey,
+        created.bootstrapToken.signature,
+        'secret123',
+        oldExpiredDate
+      )
+    ).rejects.toThrow('Token is expired');
+  });
+
+  test('should pause timer when mesh peers reach each other, start only on isolation, and block manual extension when mesh-enrolled', async () => {
+    security.store.clear();
+    security.initializeNewUser('meshuser', 'meshpass');
+
+    // Single-device mode: manual check-in & extension allowed
+    expect(security.isMeshEnrolled()).toBe(false);
+    expect(security.manualCheckIn().success).toBe(true);
+    const standaloneExt = await security.extendSecurityWindow('1week', { local: true });
+    expect(standaloneExt.success).toBe(true);
+    expect(standaloneExt.pendingApproval).toBe(false);
+
+    // Join a mesh -> peers reach each other -> timer paused
+    security.recordMeshContact('mobile-peer-1');
+    expect(security.isMeshEnrolled()).toBe(true);
+    let status = security.getSecurityStatus();
+    expect(status.meshEnrolled).toBe(true);
+    expect(status.meshReachable).toBe(true);
+    expect(status.timerPaused).toBe(true);
+    expect(status.countdownActive).toBe(false);
+    expect(status.canManualExtend).toBe(false);
+    expect(status.canLeaveMesh).toBe(false);
+
+    // Peers become unreachable -> isolation timer starts
+    status = security.markMeshIsolated('All peers offline');
+    expect(status.timerPaused).toBe(false);
+    expect(status.countdownActive).toBe(true);
+
+    // Local manual self-extension & manual check-in are FORBIDDEN once mesh-enrolled
+    await expect(security.extendSecurityWindow('1week', { local: true })).rejects.toThrow(/mesh/i);
+    expect(() => security.manualCheckIn()).toThrow(/mesh/i);
+
+    // Reaching a peer again pauses & resets the timer
+    status = security.recordMeshContact('mobile-peer-1');
+    expect(status.timerPaused).toBe(true);
+    expect(status.countdownActive).toBe(false);
+  });
 });

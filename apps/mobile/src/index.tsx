@@ -26,6 +26,7 @@ import {
   type DeviceSecurityPolicy,
   getSecurityWindowStatus,
   extendOfflineSecurityWindow,
+  manualMobileCheckIn,
   requestPeerSecurityExtension,
   respondToPeerSecurityExtension,
   grantPeerSecurityExtension,
@@ -1855,7 +1856,17 @@ function App() {
 
   // Security & Auto-Lock State
   const [autoLockMinutes, setAutoLockMinutesState] = useState<number | 'never'>(() => (window as any).nexVault?.getAutoLockMinutes?.() ?? 5);
-  const [securityDeadlineStatus, setSecurityDeadlineStatus] = useState<{ isWithinWindow: boolean; deadline: string; remainingSeconds: number; isExpired: boolean } | null>(null);
+  const [securityDeadlineStatus, setSecurityDeadlineStatus] = useState<{
+    isWithinWindow: boolean;
+    deadline: string;
+    remainingSeconds: number;
+    isExpired: boolean;
+    meshEnrolled?: boolean;
+    meshReachable?: boolean;
+    timerPaused?: boolean;
+    canManualExtend?: boolean;
+    canLeaveMesh?: boolean;
+  } | null>(null);
   const [selectedExtension, setSelectedExtension] = useState<'1week' | '1month' | '3months'>('1week');
   const [incomingExtensionRequest, setIncomingExtensionRequest] = useState<PeerExtensionRequest | null>(null);
   const [incomingExtensionGrant, setIncomingExtensionGrant] = useState<{
@@ -2102,8 +2113,15 @@ function App() {
   async function onRevokeDevice(deviceId: string) {
     if (!confirm(`Revoke trust for device ${deviceId}?`)) return;
     try {
-      await (window as any).nexVault.removeTrustedDevice(deviceId);
+      const res = await (window as any).nexVault.removeTrustedDevice(deviceId);
+      if (res && res.success === false) {
+        const msg = res.error || 'Cannot remove the last peer and take this app out of an active mesh.';
+        showToast(msg);
+        log(`✕ ${msg}`);
+        return;
+      }
       await loadDevices();
+      setSecurityDeadlineStatus(getSecurityWindowStatus());
       showToast('Device pairing revoked.');
       log(`Revoked trusted device: ${deviceId}`);
     } catch (e: any) {
@@ -2323,6 +2341,8 @@ function App() {
         setPendingExtensionRequest(null);
         try { localStorage.removeItem('nexvault_pending_extension_request'); } catch {}
         showToast(`Standalone grace extension applied (${res.duration})`);
+      } else {
+        showToast(res.error || 'Standalone extension is disabled while enrolled in a mesh.');
       }
       return;
     }
@@ -2466,12 +2486,15 @@ function App() {
   }
 
   function onCheckInNow() {
-    if (typeof localStorage !== 'undefined') {
-      const dayMs = 24 * 60 * 60 * 1000;
-      localStorage.setItem('nexvault_offline_deadline', new Date(Date.now() + dayMs).toISOString());
-    }
+    const res = manualMobileCheckIn();
     setSecurityDeadlineStatus(getSecurityWindowStatus());
-    showToast('Check-in confirmed: 24-hour window reset');
+    if (!res.success) {
+      showToast(res.error || 'Mesh-enrolled device: reach a paired peer or request peer approval.');
+      return;
+    }
+    showToast(res.timerPaused
+      ? 'Mesh peers are reachable — isolation timer is paused automatically.'
+      : 'Single-device check-in confirmed: window reset');
   }
 
   async function onEmergencyNuke() {
@@ -4492,12 +4515,18 @@ function App() {
                   <Card style={{ marginBottom: '1rem' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
                       <div style={{ fontWeight: 600, color: '#fff' }}>Dead Man's Switch &amp; Security Window</div>
-                      <span className="nv-badge success">
-                        {securityPolicy.relaxedOfflineCheckin ? `${securityPolicy.offlineGraceDays}d Grace` : '24h Heartbeat'}
+                      <span className={`nv-badge ${securityDeadlineStatus?.timerPaused ? 'success' : (securityDeadlineStatus?.meshEnrolled ? 'warning' : 'success')}`}>
+                        {securityDeadlineStatus?.timerPaused
+                          ? 'Mesh Connected · Paused'
+                          : securityDeadlineStatus?.meshEnrolled
+                            ? 'Isolated · Timer Running'
+                            : 'Single Device · Manual'}
                       </span>
                     </div>
                     <p style={{ fontSize: '0.75rem', color: 'var(--nv-muted)', margin: '0 0 0.75rem' }}>
-                      Periodic cryptographic check-in. If offline beyond this deadline without an authorized extension, keys zero out and vault locks.
+                      {securityDeadlineStatus?.meshEnrolled
+                        ? 'Enrolled in an active mesh: the timer stays paused whenever your devices can reach each other and only counts down when isolated. You cannot leave the mesh or self-extend offline.'
+                        : 'Single-device standalone mode: extend your local security window manually, or pair another device to enable mesh protection.'}
                     </p>
                     <div style={{
                       display: 'flex',
@@ -4511,27 +4540,41 @@ function App() {
                       border: '1px solid var(--nv-border)'
                     }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                        <div style={{ fontSize: '1.4rem' }}>⏳</div>
+                        <div style={{ fontSize: '1.4rem' }}>{securityDeadlineStatus?.timerPaused ? '🟢' : '⏳'}</div>
                         <div>
-                          <div style={{ fontSize: '0.65rem', color: 'var(--nv-muted)', textTransform: 'uppercase' }}>Security Window Remaining</div>
+                          <div style={{ fontSize: '0.65rem', color: 'var(--nv-muted)', textTransform: 'uppercase' }}>
+                            {securityDeadlineStatus?.timerPaused ? 'Mesh Isolation Timer' : 'Security Window Remaining'}
+                          </div>
                           <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--nv-primary)', fontFamily: 'var(--nv-font-mono)' }}>
-                            {formatRemainingCountdown(securityDeadlineStatus?.remainingSeconds)}
+                            {securityDeadlineStatus?.timerPaused
+                              ? 'Paused (Peers Online)'
+                              : formatRemainingCountdown(securityDeadlineStatus?.remainingSeconds)}
                           </div>
                           <div style={{ fontSize: '0.65rem', color: 'var(--nv-muted)' }}>
-                            Deadline: {securityDeadlineStatus?.deadline ? new Date(securityDeadlineStatus.deadline).toLocaleDateString() : 'Calculating...'}
+                            {securityDeadlineStatus?.timerPaused
+                              ? 'Timer starts only when paired devices cannot reach each other'
+                              : `Deadline: ${securityDeadlineStatus?.deadline ? new Date(securityDeadlineStatus.deadline).toLocaleDateString() : 'Calculating...'}`}
                           </div>
                         </div>
                       </div>
-                      <button className="nv-btn nv-btn-sm" onClick={onCheckInNow} title="Reset 24h timer">
-                        Check In
-                      </button>
+                      {securityDeadlineStatus?.meshEnrolled ? (
+                        <span className="nv-badge" style={{ fontSize: '0.64rem', whiteSpace: 'nowrap' }}>
+                          🔒 Mesh-Locked
+                        </span>
+                      ) : (
+                        <button className="nv-btn nv-btn-sm" onClick={onCheckInNow} title="Reset standalone window">
+                          Check In
+                        </button>
+                      )}
                     </div>
 
                     {/* Mesh Extension Controls */}
                     <div style={{ padding: '0.75rem', background: 'var(--nv-surface-2)', borderRadius: 'var(--nv-radius-sm)', border: '1px solid var(--nv-border)' }}>
                       <div style={{ fontWeight: 600, fontSize: '0.8rem', color: '#fff', marginBottom: '0.25rem' }}>Request Offline Window Extension</div>
                       <p style={{ fontSize: '0.7rem', color: 'var(--nv-muted)', margin: '0 0 0.65rem' }}>
-                        Traveling offline? Broadcast an extension request to be authorized by your paired mesh nodes.
+                        {securityDeadlineStatus?.meshEnrolled
+                          ? 'Planning to go offline? Ask another paired mesh peer to approve an extension before disconnecting.'
+                          : 'Standalone device: choose a duration and extend manually, or pair a mesh peer.'}
                       </p>
                       <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.5rem' }}>
                         {(['1week', '1month', '3months'] as const).map(d => (
@@ -4549,9 +4592,11 @@ function App() {
                         <button className="nv-btn nv-btn-accent nv-btn-sm" onClick={() => onRequestSecurityExtension(false)}>
                           🌐 Request Mesh Peer Approval
                         </button>
-                        <button className="nv-btn nv-btn-ghost nv-btn-sm" onClick={() => onRequestSecurityExtension(true)} title="Single device grace extension">
-                          Standalone Grace
-                        </button>
+                        {!securityDeadlineStatus?.meshEnrolled && (
+                          <button className="nv-btn nv-btn-ghost nv-btn-sm" onClick={() => onRequestSecurityExtension(true)} title="Single device manual extension">
+                            Standalone Grace
+                          </button>
+                        )}
                       </div>
                     </div>
 

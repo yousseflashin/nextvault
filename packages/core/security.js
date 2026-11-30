@@ -26,10 +26,116 @@ class NexVaultSecurity extends EventEmitter {
     this.securityCountdown = null;
     this.isCountdownActive = false;
     this.remainingSeconds = 24 * 60 * 60;
+    this.meshReachable = false;
     this.nukeWarningTimer = null;
     this.integrity = new IntegrityMonitor(this.userDataPath);
     const publicKey = this.store.get('device.publicKey');
     this.ledger = publicKey ? new TrustLedger(this.store, publicKey) : null;
+  }
+
+  isMeshEnrolled() {
+    if (this.store.get('mesh.enrolled') === true) return true;
+    const trusted = this.store.get('security.trustedDevices') || this.store.get('mesh.trustedDevices') || this.store.get('trustedDevices');
+    if (Array.isArray(trusted) && trusted.length > 0) {
+      this.store.set('mesh.enrolled', true);
+      if (!this.store.get('mesh.enrolledAt')) {
+        this.store.set('mesh.enrolledAt', new Date().toISOString());
+      }
+      return true;
+    }
+    return false;
+  }
+
+  markMeshEnrolled(peerId = '') {
+    const already = this.store.get('mesh.enrolled') === true;
+    this.store.set('mesh.enrolled', true);
+    if (!already) {
+      this.store.set('mesh.enrolledAt', new Date().toISOString());
+      if (this.ledger) {
+        try { this.ledger.append('mesh-enrolled', { peerId }); } catch {}
+      }
+    }
+    return true;
+  }
+
+  refreshBootstrapTokenExpiry(minMs = 30 * DAY_SECONDS * 1000) {
+    const stored = this.store.get('user.bootstrapToken');
+    if (!stored || !stored.tokenId) return null;
+    const existingMs = stored.expiresAt ? new Date(stored.expiresAt).getTime() : 0;
+    const nextMs = Math.max(Number.isFinite(existingMs) ? existingMs : 0, Date.now() + minMs);
+    const updated = { ...stored, expiresAt: new Date(nextMs).toISOString() };
+    this.store.set('user.bootstrapToken', updated);
+    return updated;
+  }
+
+  recordMeshContact(peerId = '') {
+    if (peerId) this.markMeshEnrolled(peerId);
+    const now = Date.now();
+    this.meshReachable = true;
+    this.store.set('security.meshReachable', true);
+    this.store.set('security.lastMeshContactAt', new Date(now).toISOString());
+    this.store.delete('security.isolatedSince');
+    this.store.set('security.lastActive', new Date(now).toISOString());
+    this.store.set('security.lastVerifiedAt', new Date(now).toISOString());
+
+    const existingDeadline = this.store.get('security.offlineDeadline');
+    const existingMs = existingDeadline ? new Date(existingDeadline).getTime() : 0;
+    const nextDeadlineMs = Math.max(Number.isFinite(existingMs) ? existingMs : 0, now + DAY_SECONDS * 1000);
+    this.store.set('security.offlineDeadline', new Date(nextDeadlineMs).toISOString());
+    this.store.set('security.absoluteOfflineDeadline', new Date(now + ABSOLUTE_OFFLINE_SECONDS * 1000).toISOString());
+    this.refreshBootstrapTokenExpiry(Math.max(30 * DAY_SECONDS * 1000, nextDeadlineMs - now));
+    this.resetCountdown();
+    this.cancelNuke();
+    return this.getSecurityStatus();
+  }
+
+  markMeshIsolated(reason = 'No mesh peers reachable') {
+    this.meshReachable = false;
+    this.store.set('security.meshReachable', false);
+    if (!this.isMeshEnrolled()) {
+      // Single-device mode: isolation concept only applies to an existing mesh
+      return this.getSecurityStatus();
+    }
+    const now = Date.now();
+    if (!this.store.get('security.isolatedSince')) {
+      this.store.set('security.isolatedSince', new Date(now).toISOString());
+    }
+    const existingDeadline = this.store.get('security.offlineDeadline');
+    const existingMs = existingDeadline ? new Date(existingDeadline).getTime() : 0;
+    if (!Number.isFinite(existingMs) || existingMs <= 0) {
+      this.store.set('security.offlineDeadline', new Date(now + DAY_SECONDS * 1000).toISOString());
+    }
+    this.startSecurityCountdown();
+    if (this.ledger) {
+      try { this.ledger.append('mesh-isolated-timer-started', { reason }); } catch {}
+    }
+    return this.getSecurityStatus();
+  }
+
+  manualCheckIn() {
+    if (this.isMeshEnrolled()) {
+      if (this.meshReachable) {
+        return {
+          success: true,
+          timerPaused: true,
+          message: 'Mesh peers are reachable — isolation timer is paused automatically.'
+        };
+      }
+      throw new Error('This device belongs to a mesh. Reach a paired peer or request a peer extension — manual standalone check-in is disabled.');
+    }
+    const now = Date.now();
+    const newDeadline = new Date(now + DAY_SECONDS * 1000).toISOString();
+    this.store.set('security.lastActive', new Date(now).toISOString());
+    this.store.set('security.lastVerifiedAt', new Date(now).toISOString());
+    this.store.set('security.offlineDeadline', newDeadline);
+    this.store.set('security.absoluteOfflineDeadline', new Date(now + ABSOLUTE_OFFLINE_SECONDS * 1000).toISOString());
+    this.refreshBootstrapTokenExpiry();
+    this.resetCountdown();
+    this.cancelNuke();
+    if (this.ledger) {
+      try { this.ledger.append('standalone-manual-checkin', { offlineDeadline: newDeadline }); } catch {}
+    }
+    return { success: true, offlineDeadline: newDeadline };
   }
 
   initializeNewUser(username, password) {
@@ -99,16 +205,24 @@ class NexVaultSecurity extends EventEmitter {
     if (!isValid) {
       throw new Error('Invalid token signature');
     }
-    if (!expiresAt || Date.now() >= new Date(expiresAt).getTime()) {
-      throw new Error('Token is expired');
-    }
 
     const storedToken = this.store.get('user.bootstrapToken');
     if (storedToken && storedToken.tokenId !== tokenId) {
       throw new Error('Token does not belong to this environment');
     }
-    
+
     const localSecretKey = this.store.get('device.secretKey');
+    const isExistingLocalVault = Boolean(storedToken && storedToken.tokenId === tokenId && localSecretKey);
+
+    // Only enforce bootstrap token expiresAt when enrolling a brand-new device.
+    // An already-initialized local vault uses the mesh-aware offline isolation timer instead
+    // of arbitrarily expiring its own bootstrap token after 30 days.
+    if (!isExistingLocalVault) {
+      if (!expiresAt || Date.now() >= new Date(expiresAt).getTime()) {
+        throw new Error('Token is expired');
+      }
+    }
+    
     if (!localSecretKey) {
       const identity = this.token.generate();
       this.store.set('device.publicKey', identity.publicKey);
@@ -119,11 +233,29 @@ class NexVaultSecurity extends EventEmitter {
       const derivedKey = this.deriveKeyFromPassword(password, this.store.get('device.publicKey'));
       if (this.store.get('user.derivedKey') !== derivedKey) throw new Error('Invalid password');
     }
-    this.store.set('user.bootstrapToken', { tokenId, publicKey, signature, expiresAt });
-    this.store.set('security.lastActive', new Date().toISOString());
-    this.store.set('security.lastVerifiedAt', new Date().toISOString());
-    this.store.set('security.offlineDeadline', new Date(Date.now() + DAY_SECONDS * 1000).toISOString());
-    this.store.set('security.absoluteOfflineDeadline', new Date(Date.now() + ABSOLUTE_OFFLINE_SECONDS * 1000).toISOString());
+
+    const now = Date.now();
+    const minTokenExpiry = new Date(Math.max(
+      expiresAt ? new Date(expiresAt).getTime() || 0 : 0,
+      now + 30 * DAY_SECONDS * 1000
+    )).toISOString();
+
+    this.store.set('user.bootstrapToken', { tokenId, publicKey, signature, expiresAt: minTokenExpiry });
+    this.store.set('security.lastActive', new Date(now).toISOString());
+    this.store.set('security.lastVerifiedAt', new Date(now).toISOString());
+
+    // Preserve active offline isolation deadline for mesh-enrolled vaults until a mesh peer is reached.
+    // For single-device vaults or first initialization, initialize the local deadline cleanly.
+    const existingDeadline = this.store.get('security.offlineDeadline');
+    if (!existingDeadline || !this.isMeshEnrolled()) {
+      const existingMs = existingDeadline ? new Date(existingDeadline).getTime() : 0;
+      const nextMs = Math.max(Number.isFinite(existingMs) ? existingMs : 0, now + DAY_SECONDS * 1000);
+      this.store.set('security.offlineDeadline', new Date(nextMs).toISOString());
+    }
+    if (!this.store.get('security.absoluteOfflineDeadline') || !this.isMeshEnrolled()) {
+      this.store.set('security.absoluteOfflineDeadline', new Date(now + ABSOLUTE_OFFLINE_SECONDS * 1000).toISOString());
+    }
+
     this.ledger = new TrustLedger(this.store, this.store.get('device.publicKey'));
     this.ledger.append('application-added', { sourceTokenId: tokenId });
     this.authorizeToken({ tokenId, publicKey, signature });
@@ -208,9 +340,18 @@ class NexVaultSecurity extends EventEmitter {
     this.enforceAbsoluteDeadline();
     
     this.isCountdownActive = true;
-    this.remainingSeconds = 24 * 60 * 60;
+    const deadline = this.store.get('security.offlineDeadline');
+    const deadlineMs = deadline ? new Date(deadline).getTime() : (Date.now() + DAY_SECONDS * 1000);
+    this.remainingSeconds = Math.max(0, Math.floor((deadlineMs - Date.now()) / 1000));
+    if (!Number.isFinite(this.remainingSeconds) || this.remainingSeconds <= 0) {
+      this.remainingSeconds = DAY_SECONDS;
+    }
     
     this.securityCountdown = setInterval(() => {
+      if (this.isMeshEnrolled() && this.meshReachable) {
+        // Timer is paused while mesh peers can reach each other
+        return;
+      }
       this.remainingSeconds--;
       
       if (this.remainingSeconds <= 0) {
@@ -250,9 +391,16 @@ class NexVaultSecurity extends EventEmitter {
     }
 
     const newDeadline = new Date(Date.now() + seconds * 1000).toISOString();
+    const inMesh = this.isMeshEnrolled();
 
-    // If options explicitly ask for peer mesh approval, or duration is 3months without local flag
-    if (options.mesh || options.requirePeerApproval || (seconds > MAX_EXTENDED_SECONDS && !options.local)) {
+    // Anti-bypass rule: if a mesh exists, standalone/manual local self-extension is FORBIDDEN.
+    // Only a single standalone device (never enrolled in a mesh) may extend manually.
+    if (inMesh && options.local) {
+      throw new Error('This device belongs to an active mesh. Manual standalone extensions are disabled — another mesh peer must approve or grant the extension.');
+    }
+
+    // If enrolled in a mesh, or options explicitly ask for peer mesh approval, or duration > 30d without local flag
+    if (inMesh || options.mesh || options.requirePeerApproval || (seconds > MAX_EXTENDED_SECONDS && !options.local)) {
       const requestId = 'ext-req-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
       this.pendingExtension = {
         requestId,
@@ -272,13 +420,18 @@ class NexVaultSecurity extends EventEmitter {
       return { success: true, pendingApproval: true, duration, requestId, newDeadline };
     }
     
-    // Normal extension (local or standalone grace)
+    // Standalone single-device manual extension (only allowed when no mesh exists)
     this.store.set('security.extension', {
       duration,
       requestedAt: new Date().toISOString(),
       expiresAt: newDeadline
     });
     this.store.set('security.offlineDeadline', newDeadline);
+    this.store.set('security.absoluteOfflineDeadline', new Date(Math.max(
+      Date.now() + ABSOLUTE_OFFLINE_SECONDS * 1000,
+      new Date(newDeadline).getTime()
+    )).toISOString());
+    this.refreshBootstrapTokenExpiry(Math.max(30 * DAY_SECONDS * 1000, seconds * 1000));
     if (this.ledger) this.ledger.append('security-window-extended', { duration, expiresAt: newDeadline });
     
     return { success: true, pendingApproval: false, duration, expiresAt: newDeadline };
@@ -365,6 +518,11 @@ class NexVaultSecurity extends EventEmitter {
       grantId: grantData.grantId
     });
     this.store.set('security.offlineDeadline', expiresAt);
+    this.store.set('security.absoluteOfflineDeadline', new Date(Math.max(
+      Date.now() + ABSOLUTE_OFFLINE_SECONDS * 1000,
+      new Date(expiresAt).getTime()
+    )).toISOString());
+    this.refreshBootstrapTokenExpiry(Math.max(30 * DAY_SECONDS * 1000, new Date(expiresAt).getTime() - Date.now()));
     this.resetCountdown();
 
     if (this.ledger) {
@@ -444,6 +602,11 @@ class NexVaultSecurity extends EventEmitter {
         approverName: peerName
       });
       this.store.set('security.offlineDeadline', expiresAt);
+      this.store.set('security.absoluteOfflineDeadline', new Date(Math.max(
+        Date.now() + ABSOLUTE_OFFLINE_SECONDS * 1000,
+        new Date(expiresAt).getTime()
+      )).toISOString());
+      this.refreshBootstrapTokenExpiry(Math.max(30 * DAY_SECONDS * 1000, new Date(expiresAt).getTime() - Date.now()));
       if (this.ledger) {
         this.ledger.append('security-window-extended-with-approval', { 
           duration, 
@@ -584,30 +747,49 @@ class NexVaultSecurity extends EventEmitter {
   }
 
   getSecurityStatus() {
-    this.enforceAbsoluteDeadline();
+    const meshEnrolled = this.isMeshEnrolled();
+    const timerPaused = Boolean(meshEnrolled && this.meshReachable);
+    if (!timerPaused) {
+      this.enforceAbsoluteDeadline();
+    }
     const lastActive = this.store.get('security.lastActive');
     const extension = this.store.get('security.extension');
     const offlineDeadline = this.store.get('security.offlineDeadline');
     const absoluteOfflineDeadline = this.store.get('security.absoluteOfflineDeadline');
+    const isolatedSince = this.store.get('security.isolatedSince') || null;
+    const lastMeshContactAt = this.store.get('security.lastMeshContactAt') || null;
     
     let windowEnd = null;
-    if (lastActive) {
+    if (offlineDeadline) {
+      windowEnd = new Date(offlineDeadline);
+    } else if (lastActive) {
       const lastActiveTime = new Date(lastActive).getTime();
       const windowMs = extension ? 
         new Date(extension.expiresAt).getTime() - lastActiveTime :
         24 * 60 * 60 * 1000;
       windowEnd = new Date(lastActiveTime + windowMs);
     }
+
+    const liveRemaining = windowEnd
+      ? Math.max(0, Math.floor((windowEnd.getTime() - Date.now()) / 1000))
+      : this.remainingSeconds;
     
     return {
-      isWithinWindow: this.isWithinSecurityWindow(),
+      isWithinWindow: timerPaused ? true : this.isWithinSecurityWindow(),
       lastActive,
       windowEnd,
       extension,
       offlineDeadline,
       absoluteOfflineDeadline,
-      countdownActive: this.isCountdownActive,
-      remainingSeconds: this.remainingSeconds
+      meshEnrolled,
+      meshReachable: Boolean(this.meshReachable),
+      timerPaused,
+      isolatedSince,
+      lastMeshContactAt,
+      canManualExtend: !meshEnrolled,
+      canLeaveMesh: !meshEnrolled,
+      countdownActive: timerPaused ? false : this.isCountdownActive,
+      remainingSeconds: timerPaused ? Math.max(DAY_SECONDS, liveRemaining) : liveRemaining
     };
   }
 }

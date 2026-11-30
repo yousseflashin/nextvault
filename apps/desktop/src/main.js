@@ -173,6 +173,9 @@ function saveTrustedDevice({ deviceId, publicKey, deviceName }) {
     }
     list = deduplicateDeviceList(list);
     nexVaultSecurity.store.set('security.trustedDevices', list);
+    if (list.length > 0) {
+      nexVaultSecurity.markMeshEnrolled(entry.deviceId || '');
+    }
     if (entry.deviceId) trustedPeers.add(entry.deviceId);
     if (entry.publicKey) trustedPeers.add(entry.publicKey);
     return entry;
@@ -183,19 +186,29 @@ function saveTrustedDevice({ deviceId, publicKey, deviceName }) {
 
 function removeTrustedDevice(deviceId) {
   try {
-    let list = getTrustedDevices();
-    list = list.filter(d => d.deviceId !== deviceId);
-    nexVaultSecurity.store.set('security.trustedDevices', list);
+    const current = getTrustedDevices();
+    const remaining = current.filter(d => d.deviceId !== deviceId);
+    // Anti-bypass rule: once a mesh exists, a device cannot drop its last peer to exit the mesh.
+    if (nexVaultSecurity.isMeshEnrolled() && remaining.length === 0) {
+      return {
+        success: false,
+        error: 'Cannot remove the last peer and take this app out of an active mesh.'
+      };
+    }
+    nexVaultSecurity.store.set('security.trustedDevices', remaining);
     trustedPeers.delete(deviceId);
-    return true;
+    return { success: true };
   } catch (err) {
     console.error('[Desktop] Failed to remove trusted device:', err);
-    return false;
+    return { success: false, error: err.message };
   }
 }
 
 function loadStoredTrustedPeers() {
   const stored = getTrustedDevices();
+  if (stored.length > 0) {
+    nexVaultSecurity.markMeshEnrolled(stored[0].deviceId || '');
+  }
   for (const dev of stored) {
     if (dev.deviceId) trustedPeers.add(dev.deviceId);
     if (dev.publicKey) {
@@ -490,8 +503,28 @@ async function autoStartNexGrid() {
   }
 }
 
+function syncDesktopMeshSecurityState(reason = '') {
+  if (!nexVaultSecurity.unlocked) return;
+  const relayUp = nexGrid.isRelayConnected();
+  const onlinePeers = relayUp ? Array.from(nexGrid.connectedRelayPeers.keys()).filter(id => id !== nexGrid.deviceId) : [];
+  if (onlinePeers.length > 0) {
+    const status = nexVaultSecurity.recordMeshContact(onlinePeers[0]);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('security-countdown-stopped', status);
+    }
+  } else if (nexVaultSecurity.isMeshEnrolled()) {
+    const status = nexVaultSecurity.markMeshIsolated(reason || (relayUp ? 'No paired peers online' : 'Relay disconnected'));
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('security-countdown-started', status);
+    }
+  }
+}
+
 nexGrid.on('relay-disconnected', (info) => {
   refreshTrayMenu();
+  if (!info?.manual) {
+    syncDesktopMeshSecurityState('Relay disconnected');
+  }
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('grid-status', { status: 'disconnected', relayUrl: nexGrid.relayUrl, peers: [] });
   }
@@ -513,6 +546,7 @@ nexGrid.on('relay-connected', () => {
 
 nexGrid.on('peer-left', (peerId) => {
   refreshTrayMenu();
+  syncDesktopMeshSecurityState('Peer disconnected');
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('peer-left', peerId);
   }
@@ -525,13 +559,16 @@ nexGrid.on('peer-unreachable', (info) => {
 });
 
 nexGrid.on('ping-result', (result) => {
+  if (result?.reachable && result?.peerId) {
+    syncDesktopMeshSecurityState('Peer pong verified');
+  }
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('ping-result', result);
   }
 });
 
 nexGrid.on('peer-disconnected', (peerId) => {
-  nexVaultSecurity.startSecurityCountdown();
+  syncDesktopMeshSecurityState('Peer disconnected');
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('security-countdown-started', nexVaultSecurity.getSecurityStatus());
     mainWindow.webContents.send('peer-disconnected', peerId);
@@ -539,7 +576,7 @@ nexGrid.on('peer-disconnected', (peerId) => {
 });
 
 nexGrid.on('peer-connected', (peerId) => {
-  nexVaultSecurity.resetCountdown();
+  syncDesktopMeshSecurityState('Peer connected');
   if (isDeviceTrusted(peerId) || trustedPeers.has(peerId)) {
     syncVaultToPeer(peerId);
   }
@@ -583,6 +620,7 @@ nexGrid.on('peer-list', (peers) => {
       }
     }
   }
+  syncDesktopMeshSecurityState('Mesh peer list updated');
 });
 
 nexGrid.on('peer-joined', (peer) => {
@@ -614,6 +652,7 @@ nexGrid.on('peer-joined', (peer) => {
       }
     }
   }
+  syncDesktopMeshSecurityState('Mesh peer joined');
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('peer-joined', peer);
   }
@@ -832,8 +871,9 @@ function startExtensionServer() {
         if (!sessionKey && !deviceSession) {
           if (envelope.type === 'device-auth') {
             const token = envelope.token;
-            if (!token || !token.expiresAt || Date.now() >= new Date(token.expiresAt).getTime() ||
-                !NexVaultToken.verify(token.tokenId, token.signature, token.publicKey)) {
+            const localValid = token && nexVaultSecurity.verifyTokenAuthorization(token.tokenId);
+            if (!token || !NexVaultToken.verify(token.tokenId, token.signature, token.publicKey) ||
+                (!localValid && (!token.expiresAt || Date.now() >= new Date(token.expiresAt).getTime()))) {
               throw new Error('Invalid device token');
             }
             deviceSession = {
@@ -860,9 +900,8 @@ function startExtensionServer() {
           }
           if (envelope.type !== 'extension-auth') throw new Error('Extension authentication required');
           const token = envelope.token;
-            if (!token || !nexVaultSecurity.verifyTokenAuthorization(token.tokenId) ||
-              !NexVaultToken.verify(token.tokenId, token.signature, token.publicKey) ||
-              !token.expiresAt || Date.now() >= new Date(token.expiresAt).getTime()) {
+          if (!token || !nexVaultSecurity.verifyTokenAuthorization(token.tokenId) ||
+              !NexVaultToken.verify(token.tokenId, token.signature, token.publicKey)) {
             throw new Error('Invalid extension token');
           }
           sessionKey = crypto.createHash('sha256').update(token.tokenId).digest();
@@ -1087,8 +1126,10 @@ ipcMain.handle('start-nex-grid', async (event, customRelayUrl) => {
       const peers = await nexGrid.discoverPeers(token);
       const relayConnected = nexGrid.isRelayConnected();
       if (!relayConnected) {
+        syncDesktopMeshSecurityState('Relay unreachable');
         return { success: false, error: `Could not connect to relay at ${nexGrid.relayUrl}`, relayUrl: nexGrid.relayUrl, peers: [] };
       }
+      syncDesktopMeshSecurityState('Relay connected');
       broadcastVaultToPeers({ bidirectional: true });
       return { success: true, peers, deviceId: nexGrid.deviceId, relayUrl: nexGrid.relayUrl };
     }
@@ -1584,8 +1625,12 @@ ipcMain.handle('get-trust-history', async () => ({
 }));
 
 ipcMain.handle('start-security-countdown', async () => {
-  nexVaultSecurity.startSecurityCountdown();
-  return nexVaultSecurity.getSecurityStatus();
+  try {
+    const res = nexVaultSecurity.manualCheckIn();
+    return { ...nexVaultSecurity.getSecurityStatus(), ...res };
+  } catch (error) {
+    return { success: false, error: error.message, ...nexVaultSecurity.getSecurityStatus() };
+  }
 });
 
 ipcMain.handle('stop-security-countdown', async () => {
@@ -2209,9 +2254,9 @@ ipcMain.handle('get-app-version', async () => {
 });
 
 ipcMain.handle('remove-trusted-device', async (event, deviceId) => {
-  const ok = removeTrustedDevice(deviceId);
+  const res = removeTrustedDevice(deviceId);
   refreshTrayMenu();
-  return { success: ok };
+  return res;
 });
 
 const DAEMON_SLOGAN = 'Zero-Knowledge. Always in Sync. Nowhere in the Cloud.';

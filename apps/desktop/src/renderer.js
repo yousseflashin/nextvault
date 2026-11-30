@@ -2097,10 +2097,18 @@
     async function removeTrustedDeviceUI(deviceId) {
       if (!confirm('Revoke trust for this device?')) return;
       try {
-        await window.nexVault.removeTrustedDevice(deviceId);
+        const res = await window.nexVault.removeTrustedDevice(deviceId);
+        if (res && res.success === false) {
+          const msg = res.error || 'Cannot remove the last peer and leave an active mesh.';
+          setStatus(msg);
+          gridLog('✕ ' + msg);
+          alert(msg);
+          return;
+        }
         if (deviceId) loggedMeshPeers.delete(deviceId);
         loggedMeshPeers.delete('mobile-mesh-companion');
         loadTrustedDevicesUI();
+        refreshSecurityStatus();
         gridLog('Revoked device ' + deviceId);
       } catch (err) { gridLog('Error: ' + err.message); }
     }
@@ -2148,6 +2156,25 @@
         const deadlineEl = $('security-deadline-countdown');
         const badgeEl = $('security-window-badge');
         const targetEl = $('security-deadline-target');
+        const checkInBtn = $('security-checkin-btn');
+        const meshLockBadge = $('security-mesh-lock-badge');
+        const standaloneBtn = $('security-standalone-ext-btn');
+        const lockNote = $('security-mesh-lock-note');
+
+        const meshEnrolled = Boolean(s.meshEnrolled);
+        const timerPaused = Boolean(s.timerPaused);
+
+        if (checkInBtn) checkInBtn.style.display = meshEnrolled ? 'none' : 'inline-flex';
+        if (standaloneBtn) standaloneBtn.style.display = meshEnrolled ? 'none' : 'inline-flex';
+        if (meshLockBadge) {
+          meshLockBadge.style.display = meshEnrolled ? 'inline-flex' : 'none';
+          meshLockBadge.textContent = timerPaused ? '● Mesh Live · Paused' : '🔒 Mesh-Locked';
+        }
+        if (lockNote) {
+          lockNote.textContent = meshEnrolled
+            ? 'This device is enrolled in an active mesh and cannot leave it or self-extend offline. The timer stays paused while peers reach each other and only counts down when isolated.'
+            : 'Single-device standalone mode: no mesh peers are enrolled yet, so you can extend the local window manually or pair a second device to activate mesh protection.';
+        }
         
         let deadlineTime = null;
         if (s.offlineDeadline) {
@@ -2158,7 +2185,14 @@
           deadlineTime = new Date(s.lastActive).getTime() + 24 * 3600 * 1000;
         }
 
-        if (deadlineTime) {
+        if (timerPaused) {
+          if (deadlineEl) deadlineEl.textContent = 'Paused (Mesh Connected)';
+          if (targetEl) targetEl.textContent = 'Peers can reach each other — isolation timer only starts if disconnected from mesh.';
+          if (badgeEl) {
+            badgeEl.textContent = 'Mesh Connected · Paused';
+            badgeEl.className = 'nv-badge success';
+          }
+        } else if (deadlineTime) {
           const diff = Math.max(0, Math.floor((deadlineTime - Date.now()) / 1000));
           const hours = Math.floor(diff / 3600);
           const mins = Math.floor((diff % 3600) / 60);
@@ -2173,13 +2207,20 @@
           }
           
           if (deadlineEl) deadlineEl.textContent = formatted;
-          if (targetEl) targetEl.textContent = `Deadline: ${new Date(deadlineTime).toLocaleString()}`;
+          if (targetEl) {
+            targetEl.textContent = meshEnrolled
+              ? `Isolated from mesh · Deadline: ${new Date(deadlineTime).toLocaleString()}`
+              : `Single-device deadline: ${new Date(deadlineTime).toLocaleString()}`;
+          }
           if (badgeEl) {
-            if (s.extension) {
-              badgeEl.textContent = `Extended (${s.extension.duration})`;
+            if (meshEnrolled) {
+              badgeEl.textContent = s.extension ? `Isolated · Extended (${s.extension.duration})` : 'Isolated · Timer Running';
+              badgeEl.className = 'nv-badge warning';
+            } else if (s.extension) {
+              badgeEl.textContent = `Standalone · Extended (${s.extension.duration})`;
               badgeEl.className = 'nv-badge success';
             } else {
-              badgeEl.textContent = '24h Heartbeat Active';
+              badgeEl.textContent = 'Single Device · Manual';
               badgeEl.className = 'nv-badge';
             }
           }
@@ -2293,10 +2334,14 @@
     async function checkInSecurityNow() {
       try {
         setStatus('Checking in security heartbeat...');
-        await window.nexVault.startSecurityCountdown();
+        const res = await window.nexVault.startSecurityCountdown();
         refreshSecurityStatus();
         loadTrustLedger();
-        setStatus('Security check-in successful. 24-hour heartbeat reset.');
+        if (res && res.success === false) {
+          setStatus(res.error || 'Manual check-in disabled while enrolled in a mesh.');
+          return;
+        }
+        setStatus(res?.message || 'Security check-in successful. 24-hour window reset.');
       } catch (err) {
         setStatus('Check-in error: ' + err.message);
       }
