@@ -253,6 +253,7 @@ if (flags.has('--help') || flags.has('-h')) {
     npm run release -- --dry-run          Preview release without changing files or git
     npm run release -- --no-build         Bump and push only (delegate build to CI)
     npm run release -- --no-push          Build and measure locally without git push
+    npm run release -- --skip-token-check Skip pre-flight GitHub token validation
     npm run release -- --verify vX.Y.Z    Verify workspace manifests match tag
 `);
   process.exit(0);
@@ -265,6 +266,12 @@ for (const f of flags) {
 
 if (flags.has('--upload-only')) {
   const ver = positional[0] || readRootVersion();
+  if (!flags.has('--skip-token-check')) {
+    log('Validating GitHub token before uploading...');
+    const checkArgs = ['scripts/check-github-token.mjs'];
+    if (tokenArg) checkArgs.push(tokenArg);
+    run('node', checkArgs);
+  }
   log(`Uploading existing release artifacts for v${ver}...`);
   const uploadArgs = ['scripts/upload-release.mjs', ver];
   if (tokenArg) uploadArgs.push(tokenArg);
@@ -303,6 +310,7 @@ const dryRun = flags.has('--dry-run');
 const push = !flags.has('--no-push');
 const noBuild = flags.has('--no-build');
 const skipTests = flags.has('--no-test');
+const skipTokenCheck = flags.has('--skip-token-check');
 const forceUpload = flags.has('--upload');
 const noUpload = flags.has('--no-upload') && !forceUpload;
 
@@ -313,6 +321,16 @@ console.log(`  Version: v${current} → ${tag}${dryRun ? '  (DRY RUN)' : ''}`);
 console.log(`  Build:   ${noBuild ? 'Skipped (--no-build)' : 'Full Build & Measure'}`);
 console.log(`  Upload:  ${forceUpload ? 'Enforced (--upload)' : (noUpload ? 'Disabled' : 'Auto if GITHUB_TOKEN present')}`);
 console.log('====================================================\n');
+
+// 0. Pre-flight GitHub token validation (fail fast before tests, builds, commits, or tags)
+if (!noUpload && !skipTokenCheck) {
+  log('[0/6] Validating GitHub token before starting release...');
+  const checkArgs = ['scripts/check-github-token.mjs'];
+  if (tokenArg) checkArgs.push(tokenArg);
+  run('node', checkArgs);
+} else if (skipTokenCheck) {
+  log('[0/6] Skipping GitHub token validation (--skip-token-check).');
+}
 
 // Guard rails
 const dirty = git(['status', '--porcelain'], { capture: true }).stdout.trim();
