@@ -12,11 +12,29 @@ const fillButton = document.getElementById('fill-current');
 
 const navVaultBtn = document.getElementById('nav-vault-btn');
 const navGenBtn = document.getElementById('nav-gen-btn');
+const navShieldBtn = document.getElementById('nav-shield-btn');
 const navSettingsBtn = document.getElementById('nav-settings-btn');
+const extThemeBtn = document.getElementById('ext-theme-btn');
 
 const viewVault = document.getElementById('view-vault');
 const viewGenerator = document.getElementById('view-generator');
+const viewShield = document.getElementById('view-shield');
 const viewSettings = document.getElementById('view-settings');
+
+// Bitdefender Dark / Light Theme toggle
+function applyExtTheme(theme) {
+  const next = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  try { localStorage.setItem('nv_theme', next); } catch (e) {}
+  if (extThemeBtn) extThemeBtn.textContent = next === 'dark' ? '☀' : '☾';
+}
+applyExtTheme((() => { try { return localStorage.getItem('nv_theme') || 'dark'; } catch (e) { return 'dark'; } })());
+if (extThemeBtn) {
+  extThemeBtn.addEventListener('click', () => {
+    const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+    applyExtTheme(cur === 'dark' ? 'light' : 'dark');
+  });
+}
 
 const tokenInput = document.getElementById('token-input');
 const saveTokenBtn = document.getElementById('save-token');
@@ -37,8 +55,8 @@ function escapeHtml(s) {
 
 // Tab navigation
 function switchView(viewName) {
-  [viewVault, viewGenerator, viewSettings].forEach(v => v.classList.remove('active'));
-  [navVaultBtn, navGenBtn, navSettingsBtn].forEach(b => b.classList.remove('active'));
+  [viewVault, viewGenerator, viewShield, viewSettings].forEach(v => v && v.classList.remove('active'));
+  [navVaultBtn, navGenBtn, navShieldBtn, navSettingsBtn].forEach(b => b && b.classList.remove('active'));
 
   if (viewName === 'vault') {
     viewVault.classList.add('active');
@@ -47,6 +65,9 @@ function switchView(viewName) {
     viewGenerator.classList.add('active');
     navGenBtn.classList.add('active');
     if (!genPwdDisplay.value) updateGeneratedPassword();
+  } else if (viewName === 'shield') {
+    if (viewShield) viewShield.classList.add('active');
+    if (navShieldBtn) navShieldBtn.classList.add('active');
   } else if (viewName === 'settings') {
     viewSettings.classList.add('active');
     navSettingsBtn.classList.add('active');
@@ -60,6 +81,7 @@ function switchView(viewName) {
 
 navVaultBtn.addEventListener('click', () => switchView('vault'));
 navGenBtn.addEventListener('click', () => switchView('generator'));
+if (navShieldBtn) navShieldBtn.addEventListener('click', () => switchView('shield'));
 navSettingsBtn.addEventListener('click', () => switchView('settings'));
 
 // Password generator

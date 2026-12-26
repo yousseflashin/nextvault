@@ -62,14 +62,61 @@
       if ($('auth-status')) $('auth-status').textContent = txt;
     }
 
-    // Page Navigation
+    // Page Navigation (Bitdefender Total Security Architecture)
     const PAGE_METADATA = {
-      vault: { title: 'Vault Credentials', subtitle: 'Manage stored logins and credentials' },
+      dashboard: { title: 'Dashboard', subtitle: 'Device protection status, quick actions, and vault overview' },
+      protection: { title: 'Protection', subtitle: 'Active vault safeguards and upcoming antivirus defense modules' },
+      privacy: { title: 'Privacy', subtitle: 'Password Manager, 2FA Authenticator, and privacy suite' },
+      utilities: { title: 'Utilities', subtitle: 'NexGrid P2P Mesh, background daemon, and system tools' },
+      notifications: { title: 'Notifications', subtitle: 'Security activity, mesh sync alerts, and module status' },
+      vault: { title: 'Password Vault', subtitle: 'Manage encrypted logins and credentials' },
       otp: { title: 'Authenticator', subtitle: 'Two-factor TOTP codes and secrets' },
       grid: { title: 'NexGrid Sync', subtitle: 'Peer-to-peer sync and trusted devices' },
-      security: { title: 'Security & Integrity', subtitle: 'Cryptographic checks and tamper diagnostics' },
-      settings: { title: 'Settings', subtitle: 'Vault identity, updates, and configuration' }
+      security: { title: 'Security Center', subtitle: 'Dead Man’s Switch, integrity checks, and trust ledger' },
+      settings: { title: 'Settings', subtitle: 'Theme, vault identity, updates, and configuration' }
     };
+
+    // Theme management (Bitdefender Dark / Light toggle)
+    function setTheme(theme) {
+      const next = theme === 'light' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      try { localStorage.setItem('nv_theme', next); } catch (e) {}
+      const icon = $('header-theme-icon');
+      const label = $('header-theme-label');
+      const authBtn = $('auth-theme-btn');
+      if (icon) icon.textContent = next === 'dark' ? '☀' : '☾';
+      if (label) label.textContent = next === 'dark' ? 'Light' : 'Dark';
+      if (authBtn) authBtn.innerHTML = `<span class="theme-icon">${next === 'dark' ? '☀' : '☾'}</span>`;
+      const darkBtn = $('theme-btn-dark');
+      const lightBtn = $('theme-btn-light');
+      if (darkBtn && lightBtn) {
+        darkBtn.className = next === 'dark' ? 'nv-btn nv-btn-sm' : 'nv-btn nv-btn-ghost nv-btn-sm';
+        lightBtn.className = next === 'light' ? 'nv-btn nv-btn-sm' : 'nv-btn nv-btn-ghost nv-btn-sm';
+      }
+    }
+
+    function toggleTheme() {
+      const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+      setTheme(cur === 'dark' ? 'light' : 'dark');
+    }
+
+    function initTheme() {
+      let saved = 'dark';
+      try { saved = localStorage.getItem('nv_theme') || 'dark'; } catch (e) {}
+      setTheme(saved);
+    }
+
+    function openComingSoonModal(title, desc) {
+      if ($('coming-soon-title')) $('coming-soon-title').textContent = title || 'Module Preview';
+      if ($('coming-soon-desc')) $('coming-soon-desc').textContent = desc || 'This security module is coming soon.';
+      if ($('coming-soon-modal')) $('coming-soon-modal').style.display = 'flex';
+    }
+
+    function closeComingSoonModal() {
+      if ($('coming-soon-modal')) $('coming-soon-modal').style.display = 'none';
+    }
+
+    initTheme();
 
     function navigateTo(pageId) {
       activePage = pageId;
@@ -374,13 +421,14 @@
         if ($('credential-modal')?.style.display === 'flex') closeCredentialModal();
         if ($('otp-modal')?.style.display === 'flex') closeOtpModal();
         if ($('desktop-import-modal')?.style.display === 'flex') closeBulkImportModal();
+        if ($('coming-soon-modal')?.style.display === 'flex') closeComingSoonModal();
       }
     });
 
     function showWorkspace() {
       $('auth-container').style.display = 'none';
       $('main-workspace').style.display = 'flex';
-      navigateTo('vault');
+      navigateTo('dashboard');
       initAutoLockUI();
       initDaemonUI();
       refreshSecurityStatus();
@@ -2752,6 +2800,10 @@
     }
 
     // Expose helpers
+    window.setTheme = setTheme;
+    window.toggleTheme = toggleTheme;
+    window.openComingSoonModal = openComingSoonModal;
+    window.closeComingSoonModal = closeComingSoonModal;
     window.toggleDesktopDaemon = toggleDesktopDaemon;
     window.minimizeToDesktopDaemon = minimizeToDesktopDaemon;
     window.desktopMeshVisualizer = desktopMeshVisualizer;

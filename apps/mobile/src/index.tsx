@@ -1773,12 +1773,30 @@ function RestrictedSettingsGuideModal({
   );
 }
 
-type TabType = 'vault' | 'otp' | 'grid' | 'security' | 'settings' | 'quick-fill';
+type TabType = 'dashboard' | 'protection' | 'vault' | 'otp' | 'grid' | 'security' | 'settings' | 'quick-fill';
 type QuickFillView = 'vault' | 'generator' | 'settings';
 
 function App() {
   // Navigation
-  const [activeTab, setActiveTab] = useState<TabType>('vault');
+  const [activeTab, setActiveTab] = useState<TabType>('dashboard');
+
+  // Bitdefender Dark / Light Theme
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return localStorage.getItem('nv_theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('nv_theme', theme);
+    } catch {}
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
 
   // Auth State
   const [username, setUsername] = useState('');
@@ -3259,6 +3277,15 @@ function App() {
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+            <button
+              className="bd-theme-toggle"
+              type="button"
+              onClick={toggleTheme}
+              title="Switch Bitdefender Dark / Light Theme"
+              style={{ padding: '0.26rem 0.5rem', fontSize: '0.72rem' }}
+            >
+              <span>{theme === 'dark' ? '☀' : '☾'}</span>
+            </button>
             {unlocked && (
               <button
                 className="nv-btn nv-btn-ghost nv-btn-sm"
@@ -3266,11 +3293,10 @@ function App() {
                 onClick={onLockVault}
                 title="Lock Mobile Vault"
               >
-                <span>🔒</span>
                 <span>Lock</span>
               </button>
             )}
-            <StatusPill ok={unlocked} label={unlocked ? 'unlocked' : 'locked'} />
+            <StatusPill ok={unlocked} label={unlocked ? 'protected' : 'locked'} />
           </div>
         </header>
 
@@ -3459,6 +3485,180 @@ function App() {
         ) : (
             /* UNLOCKED MULTI-PAGE VIEWS */
             <>
+              {/* PAGE 0: BITDEFENDER MOBILE DASHBOARD */}
+              {activeTab === 'dashboard' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                  <div className="bd-status-banner" style={{ marginBottom: 0, padding: '1.1rem 1.15rem' }}>
+                    <div className="bd-status-left" style={{ gap: '0.85rem' }}>
+                      <div className="bd-shield-circle" style={{ width: 46, height: 46 }}>
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                      </div>
+                      <div>
+                        <h2 className="bd-status-title" style={{ fontSize: '1.12rem' }}>You are safe</h2>
+                        <p className="bd-status-desc" style={{ fontSize: '0.76rem' }}>
+                          Zero-knowledge vault, 2FA authenticator, and NexGrid P2P sync are active.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="nv-stats-grid" style={{ marginBottom: 0 }}>
+                    <button type="button" className="nv-stat-card" onClick={() => setActiveTab('vault')}>
+                      <span className="nv-stat-label">Logins</span>
+                      <span className="nv-stat-value">{vaultItems.length}</span>
+                      <span className="nv-stat-sub">Encrypted vault</span>
+                    </button>
+                    <button type="button" className="nv-stat-card" onClick={() => setActiveTab('otp')}>
+                      <span className="nv-stat-label">2FA Codes</span>
+                      <span className="nv-stat-value">{otpItems.length}</span>
+                      <span className="nv-stat-sub">Live TOTP</span>
+                    </button>
+                    <button type="button" className="nv-stat-card" onClick={() => setActiveTab('grid')}>
+                      <span className="nv-stat-label">Mesh Peers</span>
+                      <span className="nv-stat-value">{meshPeers.filter((p) => p.online).length}/{meshPeers.length}</span>
+                      <span className="nv-stat-sub">NexGrid P2P</span>
+                    </button>
+                    <button type="button" className="nv-stat-card" onClick={() => setActiveTab('settings')}>
+                      <span className="nv-stat-label">Daemon</span>
+                      <span className="nv-stat-value" style={{ color: daemonEnabled ? 'var(--nv-safe-bright)' : 'var(--nv-muted)' }}>
+                        {daemonEnabled ? 'ON' : 'OFF'}
+                      </span>
+                      <span className="nv-stat-sub">{daemonRunning ? 'Running' : 'Standby'}</span>
+                    </button>
+                  </div>
+
+                  <div className="bd-section-header" style={{ marginBottom: 0 }}>
+                    <h3 className="bd-section-title">Quick Actions</h3>
+                    <span className="bd-section-sub">Vault &amp; Antivirus</span>
+                  </div>
+
+                  <div className="bd-quick-grid" style={{ marginBottom: 0, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+                    <button type="button" className="bd-quick-tile" onClick={() => setActiveTab('vault')}>
+                      <div className="bd-tile-top">
+                        <div className="bd-tile-icon safe">
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m21 2-2 2m-1.5 1.5L16 7l-1.5-1.5M16 7l-4 4m0 0a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78Z"/></svg>
+                        </div>
+                        <span className="nv-badge success">Active</span>
+                      </div>
+                      <div className="bd-tile-title">Password Vault</div>
+                      <p className="bd-tile-desc">Credentials &amp; autofill</p>
+                    </button>
+
+                    <button type="button" className="bd-quick-tile" onClick={() => setActiveTab('otp')}>
+                      <div className="bd-tile-top">
+                        <div className="bd-tile-icon safe">
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                        </div>
+                        <span className="nv-badge success">Active</span>
+                      </div>
+                      <div className="bd-tile-title">Authenticator</div>
+                      <p className="bd-tile-desc">Live 2FA TOTP codes</p>
+                    </button>
+
+                    <button type="button" className="bd-quick-tile coming-soon" onClick={() => showToast('Malware Scanner is coming soon in a future release.')}>
+                      <div className="bd-tile-top">
+                        <div className="bd-tile-icon red">
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><circle cx="12" cy="11" r="3"/></svg>
+                        </div>
+                        <span className="bd-coming-soon">Soon</span>
+                      </div>
+                      <div className="bd-tile-title">Malware Scan</div>
+                      <p className="bd-tile-desc">Apps &amp; storage scan</p>
+                    </button>
+
+                    <button type="button" className="bd-quick-tile coming-soon" onClick={() => showToast('Web Protection is coming soon in a future release.')}>
+                      <div className="bd-tile-top">
+                        <div className="bd-tile-icon red">
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/></svg>
+                        </div>
+                        <span className="bd-coming-soon">Soon</span>
+                      </div>
+                      <div className="bd-tile-title">Web Protection</div>
+                      <p className="bd-tile-desc">Anti-phishing shield</p>
+                    </button>
+
+                    <button type="button" className="bd-quick-tile coming-soon" onClick={() => showToast('NextVault VPN is coming soon in a future release.')}>
+                      <div className="bd-tile-top">
+                        <div className="bd-tile-icon">
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                        </div>
+                        <span className="bd-coming-soon">Soon</span>
+                      </div>
+                      <div className="bd-tile-title">NextVault VPN</div>
+                      <p className="bd-tile-desc">Encrypted Wi-Fi tunnel</p>
+                    </button>
+
+                    <button type="button" className="bd-quick-tile" onClick={() => setActiveTab('protection')}>
+                      <div className="bd-tile-top">
+                        <div className="bd-tile-icon">
+                          <Shield size={17} />
+                        </div>
+                        <span className="nv-badge info">Suite</span>
+                      </div>
+                      <div className="bd-tile-title">All Protection</div>
+                      <p className="bd-tile-desc">View security modules</p>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* PAGE 0B: BITDEFENDER MOBILE PROTECTION MODULES */}
+              {activeTab === 'protection' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                  <div className="bd-section-header" style={{ marginBottom: 0 }}>
+                    <h3 className="bd-section-title">Active Vault Protection</h3>
+                    <span className="nv-badge success">Active</span>
+                  </div>
+
+                  <div className="bd-module-card">
+                    <div className="bd-module-header">
+                      <div style={{ fontWeight: 700, color: 'var(--nv-text-strong)' }}>Dead Man's Switch &amp; Integrity</div>
+                      <span className="nv-badge success">Protected</span>
+                    </div>
+                    <p className="bd-module-desc">Offline check-in window, mesh peer quorum extensions, and emergency vault reset.</p>
+                    <div className="bd-module-footer">
+                      <span style={{ fontSize: '0.73rem', color: 'var(--nv-muted)' }}>Security Center</span>
+                      <button className="nv-btn nv-btn-sm" type="button" onClick={() => setActiveTab('security')}>Open</button>
+                    </div>
+                  </div>
+
+                  <div className="bd-section-header" style={{ marginBottom: 0, marginTop: '0.25rem' }}>
+                    <h3 className="bd-section-title">Mobile Antivirus &amp; Privacy</h3>
+                    <span className="bd-coming-soon">Coming Soon</span>
+                  </div>
+
+                  {[
+                    { name: 'Malware Scanner', desc: 'Scans installed apps, APKs, and local storage for malware, adware, and trojans.' },
+                    { name: 'Web Protection', desc: 'Real-time phishing and malicious URL blocking across mobile browsers.' },
+                    { name: 'Scam Alert', desc: 'Detects suspicious links in SMS messages and incoming notifications.' },
+                    { name: 'App Lock', desc: 'Protects banking, messaging, and private apps with PIN or biometrics.' },
+                    { name: 'NextVault VPN', desc: 'Encrypted zero-log mobile VPN tunnel for public Wi-Fi networks.' },
+                    { name: 'Anti-Theft', desc: 'Remotely locate, lock, sound alarm, or wipe a lost device.' }
+                  ].map((mod) => (
+                    <div key={mod.name} className="bd-module-card is-coming-soon">
+                      <div className="bd-module-header">
+                        <div style={{ fontWeight: 700, color: 'var(--nv-text-strong)', fontSize: '0.9rem' }}>{mod.name}</div>
+                        <span className="bd-coming-soon">Coming Soon</span>
+                      </div>
+                      <p className="bd-module-desc">{mod.desc}</p>
+                      <div className="bd-module-footer">
+                        <label className="nv-switch" title="Coming soon">
+                          <input type="checkbox" disabled />
+                          <span className="nv-switch-slider" />
+                        </label>
+                        <button
+                          className="nv-btn nv-btn-ghost nv-btn-sm"
+                          type="button"
+                          onClick={() => showToast(`${mod.name} is coming soon in an upcoming release.`)}
+                        >
+                          Preview
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {/* PAGE 1: MOBILE EXTENSION */}
               {activeTab === 'quick-fill' && (
                 <section className="nv-extension-panel">
@@ -4995,15 +5195,33 @@ function App() {
           </div>
         )}
 
-        {/* Bottom Navigation Bar (Visible when unlocked) */}
+        {/* Bitdefender Mobile Bottom Navigation Bar (Visible when unlocked) */}
         {unlocked && (
           <nav className="nv-bottom-nav">
             <button
-              className={`nv-nav-button ${activeTab === 'vault' ? 'active' : ''}`}
+              className={`nv-nav-button ${activeTab === 'dashboard' ? 'active' : ''}`}
+              onClick={() => setActiveTab('dashboard')}
+            >
+              <div className="nav-icon-container">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+              </div>
+              <span>Dashboard</span>
+            </button>
+            <button
+              className={`nv-nav-button ${activeTab === 'protection' ? 'active' : ''}`}
+              onClick={() => setActiveTab('protection')}
+            >
+              <div className="nav-icon-container">
+                <Shield size={20} />
+              </div>
+              <span>Protection</span>
+            </button>
+            <button
+              className={`nv-nav-button ${activeTab === 'vault' || activeTab === 'otp' ? 'active' : ''}`}
               onClick={() => setActiveTab('vault')}
             >
               <div className="nav-icon-container">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m21 2-2 2m-1.5 1.5L16 7l-1.5-1.5M16 7l-4 4m0 0a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78Z"/></svg>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m21 2-2 2m-1.5 1.5L16 7l-1.5-1.5M16 7l-4 4m0 0a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78Z"/></svg>
               </div>
               <span>Vault</span>
             </button>
@@ -5012,21 +5230,21 @@ function App() {
               onClick={() => setActiveTab('grid')}
             >
               <div className="nav-icon-container">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="6" height="6" x="9" y="2" rx="1"/><rect width="6" height="6" x="2" y="16" rx="1"/><rect width="6" height="6" x="16" y="16" rx="1"/><path d="M12 8v4m0 0H5v4m7-4h7v4"/></svg>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="6" height="6" x="9" y="2" rx="1"/><rect width="6" height="6" x="2" y="16" rx="1"/><rect width="6" height="6" x="16" y="16" rx="1"/><path d="M12 8v4m0 0H5v4m7-4h7v4"/></svg>
               </div>
-              <span>Mesh Sync</span>
+              <span>Mesh</span>
             </button>
             <button
               className={`nv-nav-button ${activeTab === 'settings' || activeTab === 'security' ? 'active' : ''}`}
               onClick={() => setActiveTab('settings')}
             >
               <div className="nav-icon-container">
-                <Shield size={22} />
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                 {incomingExtensionRequest && (
-                  <span style={{ position: 'absolute', top: 3, right: 14, width: 7, height: 7, borderRadius: '50%', background: '#00e599', boxShadow: '0 0 8px #00e599' }} />
+                  <span style={{ position: 'absolute', top: 3, right: 12, width: 7, height: 7, borderRadius: '50%', background: 'var(--nv-safe-bright)', boxShadow: '0 0 8px var(--nv-safe)' }} />
                 )}
               </div>
-              <span>Settings</span>
+              <span>More</span>
             </button>
           </nav>
         )}

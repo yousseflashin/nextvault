@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" type="image/png" href="assets/icon.png">
-  <title>NextVault Desktop</title>
+  <title>NextVault Total Security</title>
   <link rel="stylesheet" href="cyber/cyber.css">
   <style>
     * { box-sizing: border-box; }
@@ -18,7 +18,7 @@
       overflow: hidden;
     }
 
-    /* Layout structure */
+    /* Bitdefender Desktop App Shell */
     .app-container {
       display: flex;
       height: 100vh;
@@ -26,11 +26,11 @@
       background: var(--nv-bg);
     }
 
-    /* Sidebar Navigation */
+    /* Bitdefender Left Sidebar Navigation */
     .app-sidebar {
-      width: 250px;
-      min-width: 250px;
-      background: var(--nv-bg-2);
+      width: 244px;
+      min-width: 244px;
+      background: var(--nv-sidebar-bg);
       border-right: 1px solid var(--nv-border);
       display: flex;
       flex-direction: column;
@@ -38,85 +38,145 @@
     }
 
     .sidebar-header {
-      padding: 1.25rem 1.25rem 1rem;
+      padding: 1.15rem 1.15rem 1rem;
       display: flex;
       align-items: center;
-      gap: 0.75rem;
+      gap: 0.7rem;
       border-bottom: 1px solid var(--nv-border);
     }
 
+    .bd-brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: var(--nv-brand-red);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      box-shadow: 0 4px 12px rgba(237, 28, 36, 0.35);
+      overflow: hidden;
+      padding: 4px;
+    }
+
+    .bd-brand-mark img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    .brand-title-wrap {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
     .brand-title {
-      font-weight: 700;
-      font-size: 1.05rem;
-      letter-spacing: -0.01em;
-      color: #fff;
+      font-weight: 800;
+      font-size: 1rem;
+      letter-spacing: -0.02em;
+      color: var(--nv-text-strong);
+      line-height: 1.15;
     }
 
     .brand-title span {
-      color: var(--nv-primary);
+      color: var(--nv-brand-red);
+    }
+
+    .brand-edition {
+      font-size: 0.65rem;
+      font-weight: 600;
+      color: var(--nv-muted);
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
     }
 
     .sidebar-nav {
       flex: 1;
-      padding: 1rem 0.75rem;
+      padding: 0.75rem 0;
       display: flex;
       flex-direction: column;
-      gap: 0.3rem;
+      gap: 0.15rem;
       overflow-y: auto;
     }
 
+    .sidebar-section-label {
+      font-size: 0.65rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--nv-muted);
+      padding: 0.65rem 1.25rem 0.3rem;
+    }
+
     .nav-item {
+      position: relative;
       display: flex;
       align-items: center;
       gap: 0.75rem;
-      padding: 0.65rem 0.85rem;
-      border-radius: var(--nv-radius-sm);
-      color: var(--nv-muted);
+      padding: 0.62rem 1.25rem;
+      color: var(--nv-text-secondary);
       font-size: 0.85rem;
       font-weight: 500;
       cursor: pointer;
       background: transparent;
-      border: 1px solid transparent;
-      transition: all 0.15s ease;
+      border: none;
+      transition: background-color 0.15s ease, color 0.15s ease;
       text-decoration: none;
     }
 
+    .nav-item::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 6px;
+      bottom: 6px;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: transparent;
+      transition: background-color 0.15s ease;
+    }
+
     .nav-item:hover {
-      color: var(--nv-text);
-      background: rgba(255, 255, 255, 0.04);
+      color: var(--nv-text-strong);
+      background: var(--nv-surface-hover);
     }
 
     .nav-item.active {
-      color: #fff;
-      background: var(--nv-surface-2);
-      border-color: var(--nv-border-strong);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-      font-weight: 500;
+      color: var(--nv-primary);
+      background: var(--nv-primary-light);
+      font-weight: 600;
+    }
+
+    .nav-item.active::before {
+      background: var(--nv-primary);
     }
 
     .nav-icon {
-      font-size: 1.1rem;
-      width: 20px;
+      width: 18px;
+      height: 18px;
       display: flex;
       align-items: center;
       justify-content: center;
+      flex-shrink: 0;
     }
 
     .sidebar-footer {
-      padding: 1rem;
+      padding: 0.85rem 1rem;
       border-top: 1px solid var(--nv-border);
       display: flex;
       flex-direction: column;
-      gap: 0.75rem;
-      background: rgba(0, 0, 0, 0.15);
+      gap: 0.6rem;
+      background: var(--nv-surface-container-low);
     }
 
     .user-profile-badge {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      font-size: 0.75rem;
-      color: var(--nv-muted);
+      font-size: 0.76rem;
+      color: var(--nv-text-secondary);
+      font-weight: 600;
     }
 
     /* Main Content Area */
@@ -130,30 +190,32 @@
     }
 
     .top-header {
-      padding: 1rem 1.75rem;
+      padding: 0.9rem 1.75rem;
       border-bottom: 1px solid var(--nv-border);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      background: var(--nv-bg);
-      min-height: 64px;
+      background: var(--nv-surface);
+      min-height: 62px;
+      gap: 1rem;
     }
 
     .header-left {
       display: flex;
       flex-direction: column;
-      gap: 0.15rem;
+      gap: 0.12rem;
     }
 
     .page-title {
       font-size: 1.15rem;
       font-weight: 700;
-      color: #fff;
+      color: var(--nv-text-strong);
       margin: 0;
+      letter-spacing: -0.015em;
     }
 
     .page-subtitle {
-      font-size: 0.75rem;
+      font-size: 0.76rem;
       color: var(--nv-muted);
       margin: 0;
     }
@@ -161,28 +223,29 @@
     .header-actions {
       display: flex;
       align-items: center;
-      gap: 0.75rem;
+      gap: 0.6rem;
+      flex-wrap: wrap;
     }
 
     .content-body {
       flex: 1;
-      padding: 1.75rem;
+      padding: 1.5rem 1.75rem;
       overflow-y: auto;
     }
 
     /* Views / Pages */
     .app-page {
       display: none;
-      max-width: 960px;
+      max-width: 1080px;
       margin: 0 auto;
     }
 
     .app-page.active {
       display: block;
-      animation: nvFadeUp 0.2s var(--nv-ease-spring);
+      animation: nvFadeUp 0.18s var(--nv-ease-spring);
     }
 
-    /* Auth screen modal / container */
+    /* Bitdefender Auth Screen */
     #auth-container {
       display: flex;
       align-items: center;
@@ -195,11 +258,11 @@
 
     .auth-card {
       width: 100%;
-      max-width: 480px;
+      max-width: 460px;
       background: var(--nv-surface);
-      border: 1px solid var(--nv-border-accent);
-      border-radius: var(--nv-radius-md);
-      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.6), 0 0 24px rgba(16, 185, 129, 0.12);
+      border: 1px solid var(--nv-border-strong);
+      border-radius: var(--nv-radius-xl);
+      box-shadow: var(--nv-card-shadow-elevated);
       overflow: hidden;
       display: flex;
       flex-direction: column;
@@ -208,59 +271,48 @@
     .auth-hero-media {
       position: relative;
       width: 100%;
-      height: 180px;
-      overflow: hidden;
-      background: #090d16;
+      padding: 1.5rem 1.5rem 1.25rem;
+      background: linear-gradient(135deg, #1b1f2a 0%, #12151d 100%);
+      border-bottom: 1px solid var(--nv-border);
+      display: flex;
+      align-items: center;
+      gap: 1rem;
     }
 
-    .auth-hero-img {
+    .auth-shield-emblem {
+      width: 52px;
+      height: 52px;
+      border-radius: 12px;
+      background: var(--nv-brand-red);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px;
+      box-shadow: 0 8px 20px rgba(237, 28, 36, 0.35);
+      flex-shrink: 0;
+    }
+
+    .auth-shield-emblem img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
-      object-position: center;
-      display: block;
-      filter: contrast(1.05) brightness(0.95);
-      transition: transform 0.5s ease;
-    }
-
-    .auth-card:hover .auth-hero-img {
-      transform: scale(1.02);
-    }
-
-    .auth-hero-gradient {
-      position: absolute;
-      inset: 0;
-      background: linear-gradient(180deg, rgba(9, 13, 22, 0.2) 0%, rgba(9, 13, 22, 0.75) 60%, rgba(9, 13, 22, 0.98) 100%);
-      pointer-events: none;
-    }
-
-    .auth-hero-content {
-      position: absolute;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      padding: 1.25rem;
-      display: flex;
-      flex-direction: column;
-      gap: 0.35rem;
-      z-index: 2;
+      object-fit: contain;
     }
 
     .auth-card-body {
-      padding: 1.5rem;
+      padding: 1.4rem 1.5rem 1.5rem;
       display: flex;
       flex-direction: column;
-      gap: 1rem;
+      gap: 0.9rem;
     }
 
     .nv-avatar-monogram {
       width: 36px;
       height: 36px;
       border-radius: var(--nv-radius-sm);
-      background: var(--nv-surface-2);
-      border: 1px solid var(--nv-border);
-      color: var(--nv-text);
-      font-weight: 500;
+      background: var(--nv-primary-light);
+      border: 1px solid var(--nv-border-accent);
+      color: var(--nv-primary);
+      font-weight: 700;
       font-size: 0.9rem;
       display: flex;
       align-items: center;
@@ -269,43 +321,35 @@
       text-transform: uppercase;
     }
 
-    .auth-brand {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      margin-bottom: 1.5rem;
-    }
-
     /* Vault list cards */
     .vault-item {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0.85rem 1.15rem;
+      padding: 0.85rem 1.1rem;
       background: var(--nv-surface);
       border: 1px solid var(--nv-border);
       border-radius: var(--nv-radius);
-      margin-bottom: 0.55rem;
+      margin-bottom: 0.5rem;
       box-shadow: var(--nv-card-shadow);
-      transition: all 0.16s ease;
+      transition: all 0.15s ease;
     }
 
     .vault-item:hover {
-      border-color: var(--nv-border-strong);
+      border-color: var(--nv-primary);
       background: var(--nv-surface-hover);
-      transform: translateY(-1px);
     }
 
     .vault-item-info {
       display: flex;
       flex-direction: column;
-      gap: 0.25rem;
+      gap: 0.2rem;
     }
 
     .vault-service {
       font-size: 0.92rem;
       font-weight: 600;
-      color: #fff;
+      color: var(--nv-text-strong);
     }
 
     .vault-meta {
@@ -345,18 +389,17 @@
       display: flex;
       align-items: center;
       gap: 0.5rem;
-      background: var(--nv-bg-2);
-      border: 1px solid var(--nv-border);
+      background: var(--nv-input-bg);
+      border: 1px solid var(--nv-border-strong);
       border-radius: var(--nv-radius-sm);
-      padding: 0.5rem 0.85rem;
+      padding: 0.48rem 0.85rem;
       margin-bottom: 1.25rem;
-      transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
 
     .search-box:focus-within {
       border-color: var(--nv-primary);
-      box-shadow: 0 0 0 3px var(--nv-primary-container);
-      background: #090e18;
+      box-shadow: var(--nv-glow-primary);
     }
 
     .search-box input {
@@ -370,9 +413,9 @@
 
     /* Notification banner */
     .update-banner {
-      background: rgba(14, 165, 233, 0.12);
-      border: 1px solid var(--nv-accent);
-      border-radius: var(--nv-radius-sm);
+      background: var(--nv-primary-light);
+      border: 1px solid var(--nv-border-accent);
+      border-radius: var(--nv-radius);
       padding: 0.75rem 1rem;
       margin-bottom: 1.25rem;
       display: flex;
@@ -380,71 +423,8 @@
       justify-content: space-between;
     }
 
-    /* Modal Dialog */
-    .nv-modal-backdrop {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      background: rgba(0, 0, 0, 0.75);
-      backdrop-filter: blur(4px);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 1.5rem;
-      z-index: 1000;
-    }
-
-    .nv-modal {
-      background: var(--nv-surface);
-      border: 1px solid var(--nv-border);
-      border-radius: var(--nv-radius-md);
-      width: 100%;
-      max-width: 520px;
-      max-height: 85vh;
-      display: flex;
-      flex-direction: column;
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
-      overflow: hidden;
-    }
-
-    .nv-modal-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 1rem 1.25rem;
-      border-bottom: 1px solid var(--nv-border);
-      background: rgba(255, 255, 255, 0.02);
-    }
-
-    .nv-modal-title {
-      font-size: 1rem;
-      font-weight: 700;
-      color: #fff;
-    }
-
-    .nv-modal-body {
-      padding: 1.25rem;
-      overflow-y: auto;
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      gap: 1rem;
-    }
-
-    .nv-modal-footer {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 0.75rem;
-      padding: 1rem 1.25rem;
-      border-top: 1px solid var(--nv-border);
-      background: rgba(255, 255, 255, 0.02);
-    }
-
     .nv-import-preview {
-      background: var(--nv-bg);
+      background: var(--nv-surface-2);
       border: 1px solid var(--nv-border);
       border-radius: var(--nv-radius-sm);
       padding: 0.75rem;
@@ -464,6 +444,30 @@
       background: var(--nv-surface-hover);
       border-radius: 4px;
     }
+
+    /* Notification Feed Items */
+    .bd-notif-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.85rem;
+      padding: 0.95rem 1.1rem;
+      background: var(--nv-surface);
+      border: 1px solid var(--nv-border);
+      border-radius: var(--nv-radius);
+      margin-bottom: 0.6rem;
+    }
+
+    .bd-notif-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-top: 5px;
+      flex-shrink: 0;
+    }
+
+    .bd-notif-dot.safe { background: var(--nv-safe-bright); }
+    .bd-notif-dot.info { background: var(--nv-primary); }
+    .bd-notif-dot.warning { background: var(--nv-warning); }
   </style>
 </head>
 <body>
@@ -472,17 +476,23 @@
   <div id="auth-container">
     <div class="auth-card">
       <div class="auth-hero-media">
-        <img src="assets/cover.jpg" alt="NextVault Hero" class="auth-hero-img">
-        <div class="auth-hero-gradient"></div>
-        <div class="auth-hero-content">
-          <span class="nv-badge" style="align-self: flex-start; background: rgba(16, 185, 129, 0.2); border-color: rgba(16, 185, 129, 0.4); font-size: 0.65rem;">ZERO-KNOWLEDGE P2P MESH</span>
-          <div style="font-size: 1.45rem; font-weight: 800; color: #fff; letter-spacing: -0.02em;">Next<span style="color: var(--nv-primary); text-shadow: 0 0 16px rgba(16, 185, 129, 0.45);">Vault</span></div>
-          <div style="font-size: 0.78rem; color: var(--nv-muted);">Decentralized Hardware-Secured Vault & Authenticator</div>
+        <div class="auth-shield-emblem">
+          <img src="assets/icon.png" alt="NextVault">
         </div>
+        <div style="flex: 1; min-width: 0;">
+          <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.2rem;">
+            <span style="font-size: 1.3rem; font-weight: 800; color: #ffffff; letter-spacing: -0.02em;">Next<span style="color: #ed1c24;">Vault</span></span>
+            <span class="nv-badge success" style="font-size: 0.62rem; padding: 2px 7px;">Total Security</span>
+          </div>
+          <div style="font-size: 0.76rem; color: #a7b0c2;">Zero-Knowledge Vault, 2FA &amp; P2P Mesh Protection</div>
+        </div>
+        <button class="bd-theme-toggle" type="button" onclick="toggleTheme()" title="Switch Light/Dark Theme" id="auth-theme-btn">
+          <span class="theme-icon">☀</span>
+        </button>
       </div>
 
       <div class="auth-card-body">
-        <div class="nv-tabs" id="auth-tabs" style="margin-bottom: 0.5rem;">
+        <div class="nv-tabs" id="auth-tabs" style="margin-bottom: 0.35rem;">
           <button class="nv-tab active" data-tab="unlock" onclick="switchAuthTab('unlock')">Unlock Vault</button>
           <button class="nv-tab" data-tab="create" onclick="switchAuthTab('create')">New Vault</button>
         </div>
@@ -493,11 +503,11 @@
             <label class="nv-label">Master Password</label>
             <input type="password" class="nv-input" id="existing-password" placeholder="Enter master password to unlock" autocomplete="current-password">
           </div>
-          <div style="display: flex; gap: 0.5rem; margin-top: 1rem;">
-            <button class="nv-btn" style="flex: 1;" onclick="handleExistingUser()">Unlock</button>
+          <div style="display: flex; gap: 0.5rem; margin-top: 0.9rem;">
+            <button class="nv-btn" style="flex: 1;" onclick="handleExistingUser()">Unlock Protection</button>
             <button class="nv-btn nv-btn-ghost" type="button" onclick="toggleTokenView()" id="toggle-token-btn">Token JSON</button>
           </div>
-          <div class="form-group" id="token-container" style="display: none; margin-top: 1rem;">
+          <div class="form-group" id="token-container" style="display: none; margin-top: 0.9rem;">
             <label class="nv-label">Bootstrap Token (JSON)</label>
             <textarea class="nv-textarea nv-mono" id="existing-token" placeholder='{"tokenId":"...","publicKey":"...","signature":"...","expiresAt":...}' rows="4"></textarea>
           </div>
@@ -513,12 +523,12 @@
             <label class="nv-label">Master Password</label>
             <input type="password" class="nv-input" id="new-password" placeholder="Choose master password" autocomplete="new-password">
           </div>
-          <div style="display: flex; gap: 0.5rem; margin-top: 1rem;">
+          <div style="display: flex; gap: 0.5rem; margin-top: 0.9rem;">
             <button class="nv-btn" style="flex: 1;" onclick="handleNewUser()">Create Vault</button>
           </div>
         </div>
 
-        <div style="font-size: 0.75rem; color: var(--nv-muted); text-align: center;" id="auth-status">
+        <div style="font-size: 0.74rem; color: var(--nv-muted); text-align: center;" id="auth-status">
           Ready
         </div>
       </div>
@@ -527,46 +537,94 @@
 
   <!-- MAIN APP WORKSPACE (When unlocked) -->
   <div class="app-container" id="main-workspace" style="display: none;">
-    
-    <!-- Left Navigation Sidebar -->
+
+    <!-- Bitdefender Left Navigation Sidebar -->
     <aside class="app-sidebar">
       <div class="sidebar-header">
-        <div style="width: 32px; height: 32px; border-radius: 9px; background: rgba(0, 229, 153, 0.16); border: 1px solid rgba(0, 229, 153, 0.4); display: flex; align-items: center; justify-content: center; overflow: hidden; box-shadow: 0 0 12px rgba(0, 229, 153, 0.3); flex-shrink: 0;">
-          <img src="assets/icon.png" alt="NextVault" style="width: 100%; height: 100%; object-fit: contain;">
+        <div class="bd-brand-mark">
+          <img src="assets/icon.png" alt="NextVault">
         </div>
-        <div class="brand-title">Next<span>Vault</span></div>
-        <span class="nv-badge" id="sidebar-version-badge" style="font-size: 0.65rem; margin-left: auto;">checking...</span>
+        <div class="brand-title-wrap">
+          <div class="brand-title">Next<span>Vault</span></div>
+          <div class="brand-edition">Total Security</div>
+        </div>
+        <span class="nv-badge" id="sidebar-version-badge" style="font-size: 0.62rem; margin-left: auto; padding: 2px 6px;">checking...</span>
       </div>
 
       <nav class="sidebar-nav">
-        <a class="nav-item active" data-page="vault" onclick="navigateTo('vault')">
+        <div class="sidebar-section-label">Security Suite</div>
+
+        <a class="nav-item active" data-page="dashboard" onclick="navigateTo('dashboard')">
           <span class="nav-icon">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 2-2 2m-1.5 1.5L16 7l-1.5-1.5M16 7l-4 4m0 0a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78Z"/></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
           </span>
-          <span>Vault</span>
+          <span>Dashboard</span>
         </a>
+
+        <a class="nav-item" data-page="protection" onclick="navigateTo('protection')">
+          <span class="nav-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          </span>
+          <span>Protection</span>
+        </a>
+
+        <a class="nav-item" data-page="privacy" onclick="navigateTo('privacy')">
+          <span class="nav-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </span>
+          <span>Privacy</span>
+        </a>
+
+        <a class="nav-item" data-page="utilities" onclick="navigateTo('utilities')">
+          <span class="nav-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+          </span>
+          <span>Utilities</span>
+        </a>
+
+        <div class="sidebar-section-label">Active Modules</div>
+
+        <a class="nav-item" data-page="vault" onclick="navigateTo('vault')">
+          <span class="nav-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 2-2 2m-1.5 1.5L16 7l-1.5-1.5M16 7l-4 4m0 0a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78Z"/></svg>
+          </span>
+          <span>Password Vault</span>
+        </a>
+
         <a class="nav-item" data-page="otp" onclick="navigateTo('otp')">
           <span class="nav-icon">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
           </span>
           <span>Authenticator</span>
         </a>
+
         <a class="nav-item" data-page="grid" onclick="navigateTo('grid')">
           <span class="nav-icon">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="6" height="6" x="9" y="2" rx="1"/><rect width="6" height="6" x="2" y="16" rx="1"/><rect width="6" height="6" x="16" y="16" rx="1"/><path d="M12 8v4m0 0H5v4m7-4h7v4"/></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="6" height="6" x="9" y="2" rx="1"/><rect width="6" height="6" x="2" y="16" rx="1"/><rect width="6" height="6" x="16" y="16" rx="1"/><path d="M12 8v4m0 0H5v4m7-4h7v4"/></svg>
           </span>
           <span>NexGrid Sync</span>
         </a>
+
         <a class="nav-item" data-page="security" onclick="navigateTo('security')">
           <span class="nav-icon">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
           </span>
-          <span>Security</span>
-          <span class="nv-badge danger" id="sidebar-security-badge" style="display: none; margin-left: auto; font-size: 0.65rem; padding: 1px 6px;">0</span>
+          <span>Security Center</span>
+          <span class="nv-badge danger" id="sidebar-security-badge" style="display: none; margin-left: auto; font-size: 0.64rem; padding: 1px 6px;">0</span>
         </a>
+
+        <div class="sidebar-section-label">System</div>
+
+        <a class="nav-item" data-page="notifications" onclick="navigateTo('notifications')">
+          <span class="nav-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          </span>
+          <span>Notifications</span>
+        </a>
+
         <a class="nav-item" data-page="settings" onclick="navigateTo('settings')">
           <span class="nav-icon">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           </span>
           <span>Settings</span>
         </a>
@@ -575,17 +633,17 @@
       <div class="sidebar-footer">
         <div class="user-profile-badge">
           <span id="sidebar-user">user</span>
-          <span class="nv-badge success" id="grid-status-pill">Local</span>
+          <span class="nv-badge success" id="grid-status-pill">Protected</span>
         </div>
-        <div style="display: flex; align-items: center; justify-content: space-between; font-size: 0.7rem; color: var(--nv-muted); padding: 0.35rem 0.5rem; background: rgba(16, 185, 129, 0.06); border: 1px solid rgba(16, 185, 129, 0.2); border-radius: var(--nv-radius-sm); cursor: pointer;" onclick="navigateTo('settings')" title="Background Sync Daemon status">
-          <span>⚡ Mesh Daemon</span>
-          <span id="daemon-sidebar-badge" style="color: var(--nv-primary); font-weight: 700; font-family: var(--nv-font-mono);">ACTIVE</span>
+        <div style="display: flex; align-items: center; justify-content: space-between; font-size: 0.71rem; color: var(--nv-text-secondary); padding: 0.36rem 0.55rem; background: var(--nv-safe-light); border: 1px solid var(--nv-safe-border); border-radius: var(--nv-radius-sm); cursor: pointer;" onclick="navigateTo('settings')" title="Background Sync Daemon status">
+          <span>Mesh Daemon</span>
+          <span id="daemon-sidebar-badge" style="color: var(--nv-safe-bright); font-weight: 700; font-family: var(--nv-font-mono);">ACTIVE</span>
         </div>
         <div style="display: flex; gap: 0.4rem;">
-          <button class="nv-btn nv-btn-ghost nv-btn-sm" onclick="minimizeToDesktopDaemon()" style="flex: 1; font-size: 0.72rem; padding: 0.35rem 0.5rem;" title="Hide window to system tray while keeping sync alive">
+          <button class="nv-btn nv-btn-ghost nv-btn-sm" onclick="minimizeToDesktopDaemon()" style="flex: 1; font-size: 0.72rem;" title="Hide window to system tray while keeping sync alive">
             Tray
           </button>
-          <button class="nv-btn nv-btn-ghost nv-btn-sm" onclick="lockVault()" style="flex: 1; font-size: 0.72rem; padding: 0.35rem 0.5rem;">
+          <button class="nv-btn nv-btn-ghost nv-btn-sm" onclick="lockVault()" style="flex: 1; font-size: 0.72rem;">
             Lock
           </button>
         </div>
@@ -596,16 +654,20 @@
     <main class="app-main">
       <header class="top-header">
         <div class="header-left">
-          <h1 class="page-title" id="page-header-title">Vault Credentials</h1>
-          <p class="page-subtitle" id="page-header-subtitle">Encrypted passwords and logins</p>
+          <h1 class="page-title" id="page-header-title">Dashboard</h1>
+          <p class="page-subtitle" id="page-header-subtitle">Device protection status, quick actions, and vault overview</p>
         </div>
         <div class="header-actions">
+          <button class="bd-theme-toggle" type="button" onclick="toggleTheme()" id="header-theme-btn" title="Switch Dark / Light Theme">
+            <span id="header-theme-icon">☀</span>
+            <span id="header-theme-label">Light</span>
+          </button>
           <button class="nv-btn nv-btn-ghost nv-btn-sm" onclick="syncAndRefreshVault()">
             Sync &amp; Refresh
           </button>
-          <div class="nv-badge" id="top-status-badge">
+          <div class="nv-badge success" id="top-status-badge">
             <span class="dot"></span>
-            <span id="status-text">Ready</span>
+            <span id="status-text">Protected</span>
           </div>
         </div>
       </header>
@@ -615,21 +677,55 @@
         <!-- Update Notification Banner -->
         <div id="update-banner" class="update-banner" style="display: none;">
           <div>
-            <div style="font-weight: 600; color: #fff;" id="update-title">Update Available: <span id="update-version"></span></div>
+            <div style="font-weight: 700; color: var(--nv-text-strong);" id="update-title">Update Available: <span id="update-version"></span></div>
             <div style="font-size: 0.75rem; color: var(--nv-muted);" id="update-desc">A newer version is ready.</div>
           </div>
           <div style="display: flex; gap: 0.5rem;">
-            <button class="nv-btn nv-btn-accent nv-btn-sm" id="update-action-btn" onclick="applyAppUpdate()">Update &amp; Restart</button>
+            <button class="nv-btn nv-btn-sm" id="update-action-btn" onclick="applyAppUpdate()">Update &amp; Restart</button>
             <button class="nv-btn nv-btn-ghost nv-btn-sm" onclick="dismissUpdate()">Dismiss</button>
           </div>
         </div>
 
-        <!-- ==================== PAGE 1: VAULT ==================== -->
-        <div class="app-page active" id="page-vault">
+        <!-- ==================== PAGE 0: BITDEFENDER DASHBOARD ==================== -->
+        <div class="app-page active" id="page-dashboard">
 
-          <!-- Quick Overview KPI Strip -->
+          <!-- Bitdefender Green "You are safe" Status Hero Banner -->
+          <div class="bd-status-banner">
+            <div class="bd-status-left">
+              <div class="bd-shield-circle">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+              </div>
+              <div>
+                <h2 class="bd-status-title">You are safe</h2>
+                <p class="bd-status-desc">Zero-knowledge vault encryption, 2FA authenticator, cryptographic integrity, and NexGrid mesh sync are active.</p>
+              </div>
+            </div>
+            <div style="display: flex; gap: 0.55rem; flex-wrap: wrap;">
+              <button class="nv-btn" type="button" onclick="navigateTo('vault')">Open Password Vault</button>
+              <button class="nv-btn nv-btn-ghost" type="button" onclick="openComingSoonModal('Quick Antivirus Scan', 'Fast on-demand malware and threat sweep of critical system memory, startup items, and running processes.')">Quick Scan <span class="bd-coming-soon" style="margin-left: 4px;">Soon</span></button>
+            </div>
+          </div>
+
+          <!-- Bitdefender Autopilot Recommendations -->
+          <div class="bd-autopilot-card">
+            <div style="display: flex; align-items: center; gap: 0.85rem;">
+              <div class="bd-tile-icon">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+              </div>
+              <div>
+                <div style="font-weight: 700; font-size: 0.88rem; color: var(--nv-text-strong);">Autopilot Security Advisor</div>
+                <div style="font-size: 0.77rem; color: var(--nv-text-secondary);">Run a cryptographic integrity check or review your paired NexGrid mesh devices to maintain quorum safety.</div>
+              </div>
+            </div>
+            <div style="display: flex; gap: 0.5rem;">
+              <button class="nv-btn nv-btn-sm" type="button" onclick="navigateTo('security'); runIntegrityCheck();">Run Integrity Check</button>
+              <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="navigateTo('protection')">All Protection</button>
+            </div>
+          </div>
+
+          <!-- Live Protection KPI Summary -->
           <div class="nv-stats-grid" id="desktop-stats-grid">
-            <button type="button" class="nv-stat-card" onclick="$('vault-search-input')?.focus()">
+            <button type="button" class="nv-stat-card" onclick="navigateTo('vault')">
               <span class="nv-stat-label">Vault Logins</span>
               <span class="nv-stat-value" id="stat-logins-count">0</span>
               <span class="nv-stat-sub">AES-256 local enclave</span>
@@ -646,11 +742,538 @@
             </button>
             <button type="button" class="nv-stat-card" onclick="navigateTo('settings')">
               <span class="nv-stat-label">Sync Daemon</span>
-              <span class="nv-stat-value" id="stat-daemon-state" style="color: var(--nv-primary);">ON</span>
+              <span class="nv-stat-value" id="stat-daemon-state" style="color: var(--nv-safe-bright);">ON</span>
               <span class="nv-stat-sub" id="stat-daemon-sub">Background tray ready</span>
             </button>
           </div>
-          
+
+          <!-- Bitdefender Quick Actions Grid -->
+          <div class="bd-section-header">
+            <h3 class="bd-section-title">Quick Actions</h3>
+            <span class="bd-section-sub">Core vault tools &amp; upcoming antivirus scanners</span>
+          </div>
+
+          <div class="bd-quick-grid">
+            <button type="button" class="bd-quick-tile" onclick="navigateTo('vault')">
+              <div class="bd-tile-top">
+                <div class="bd-tile-icon safe">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21 2-2 2m-1.5 1.5L16 7l-1.5-1.5M16 7l-4 4m0 0a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78Z"/></svg>
+                </div>
+                <span class="nv-badge success">Active</span>
+              </div>
+              <div class="bd-tile-title">Password Vault</div>
+              <p class="bd-tile-desc">Access, generate, and manage encrypted credentials with browser autofill.</p>
+            </button>
+
+            <button type="button" class="bd-quick-tile" onclick="navigateTo('otp')">
+              <div class="bd-tile-top">
+                <div class="bd-tile-icon safe">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                </div>
+                <span class="nv-badge success">Active</span>
+              </div>
+              <div class="bd-tile-title">2FA Authenticator</div>
+              <p class="bd-tile-desc">Time-based 6-digit one-time codes synced securely across your mesh.</p>
+            </button>
+
+            <button type="button" class="bd-quick-tile" onclick="navigateTo('grid')">
+              <div class="bd-tile-top">
+                <div class="bd-tile-icon">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="6" height="6" x="9" y="2" rx="1"/><rect width="6" height="6" x="2" y="16" rx="1"/><rect width="6" height="6" x="16" y="16" rx="1"/><path d="M12 8v4m0 0H5v4m7-4h7v4"/></svg>
+                </div>
+                <span class="nv-badge info">P2P Mesh</span>
+              </div>
+              <div class="bd-tile-title">NexGrid Sync</div>
+              <p class="bd-tile-desc">Inspect live peer topology, pair devices, and extend offline safe windows.</p>
+            </button>
+
+            <button type="button" class="bd-quick-tile coming-soon" onclick="openComingSoonModal('Quick Antivirus Scan', 'Scans active memory, startup locations, and critical system folders for malware, spyware, and trojans in under 60 seconds.')">
+              <div class="bd-tile-top">
+                <div class="bd-tile-icon red">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><circle cx="12" cy="11" r="3"/></svg>
+                </div>
+                <span class="bd-coming-soon">Coming Soon</span>
+              </div>
+              <div class="bd-tile-title">Quick Scan</div>
+              <p class="bd-tile-desc">Rapid antivirus check of high-risk memory and startup targets.</p>
+            </button>
+
+            <button type="button" class="bd-quick-tile coming-soon" onclick="openComingSoonModal('Full System Scan', 'Deep file-by-file heuristic and signature scan across all mounted drives, archives, and hidden partitions.')">
+              <div class="bd-tile-top">
+                <div class="bd-tile-icon red">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                </div>
+                <span class="bd-coming-soon">Coming Soon</span>
+              </div>
+              <div class="bd-tile-title">System Scan</div>
+              <p class="bd-tile-desc">Comprehensive antivirus scan of every file, drive, and archive.</p>
+            </button>
+
+            <button type="button" class="bd-quick-tile coming-soon" onclick="openComingSoonModal('Vulnerability Scan', 'Detects missing OS security patches, outdated software, weak Wi-Fi encryption, and exposed ports.')">
+              <div class="bd-tile-top">
+                <div class="bd-tile-icon muted">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                </div>
+                <span class="bd-coming-soon">Coming Soon</span>
+              </div>
+              <div class="bd-tile-title">Vulnerability Scan</div>
+              <p class="bd-tile-desc">Audit system patches, outdated apps, and network security posture.</p>
+            </button>
+          </div>
+        </div>
+
+        <!-- ==================== PAGE: PROTECTION (BITDEFENDER MODULES) ==================== -->
+        <div class="app-page" id="page-protection">
+          <div class="bd-section-header">
+            <h3 class="bd-section-title">Active Vault &amp; Mesh Protection</h3>
+            <span class="nv-badge success"><span class="dot"></span>3 Active Layers</span>
+          </div>
+
+          <div class="bd-module-grid">
+            <div class="bd-module-card">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon safe">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                </div>
+                <label class="nv-switch"><input type="checkbox" checked disabled><span class="nv-switch-slider"></span></label>
+              </div>
+              <h4 class="bd-module-title">Dead Man's Switch</h4>
+              <p class="bd-module-desc">Cryptographic offline check-in timer with multi-device mesh quorum extensions and automatic secret zeroing.</p>
+              <div class="bd-module-footer">
+                <span class="nv-badge success">Active</span>
+                <button class="nv-btn nv-btn-sm" type="button" onclick="navigateTo('security')">Open</button>
+              </div>
+            </div>
+
+            <div class="bd-module-card">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon safe">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 12 2 2 4-4"/><circle cx="12" cy="12" r="10"/></svg>
+                </div>
+                <label class="nv-switch"><input type="checkbox" checked disabled><span class="nv-switch-slider"></span></label>
+              </div>
+              <h4 class="bd-module-title">Integrity &amp; Tamper Monitor</h4>
+              <p class="bd-module-desc">Continuously verifies SHA-256 checksums of local SQLCipher pages, identity keys, and core modules.</p>
+              <div class="bd-module-footer">
+                <span class="nv-badge success">Verified</span>
+                <button class="nv-btn nv-btn-sm" type="button" onclick="navigateTo('security')">Open</button>
+              </div>
+            </div>
+
+            <div class="bd-module-card">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                </div>
+                <label class="nv-switch"><input type="checkbox" checked disabled><span class="nv-switch-slider"></span></label>
+              </div>
+              <h4 class="bd-module-title">Cryptographic Trust Ledger</h4>
+              <p class="bd-module-desc">Immutable hash-chained audit trail of every peer pairing, key authorization, and security extension.</p>
+              <div class="bd-module-footer">
+                <span class="nv-badge success">Recording</span>
+                <button class="nv-btn nv-btn-sm" type="button" onclick="navigateTo('security')">Open</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="bd-section-header">
+            <h3 class="bd-section-title">Endpoint Antivirus &amp; Threat Defense</h3>
+            <span class="bd-coming-soon">Coming Soon — UI Preview</span>
+          </div>
+
+          <div class="bd-module-grid">
+            <div class="bd-module-card is-coming-soon">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon red">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><circle cx="12" cy="11" r="3"/></svg>
+                </div>
+                <span class="bd-coming-soon">Coming Soon</span>
+              </div>
+              <h4 class="bd-module-title">Antivirus</h4>
+              <p class="bd-module-desc">Real-time signature and cloud-assisted malware scanning with Quick Scan, System Scan, and Rescue Environment.</p>
+              <div class="bd-module-footer">
+                <label class="nv-switch" title="Coming soon"><input type="checkbox" disabled><span class="nv-switch-slider"></span></label>
+                <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="openComingSoonModal('Antivirus Engine', 'Real-time file shield, quarantine vault, scheduled scans, and Rescue Environment are currently in development.')">Open</button>
+              </div>
+            </div>
+
+            <div class="bd-module-card is-coming-soon">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon red">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                </div>
+                <span class="bd-coming-soon">Coming Soon</span>
+              </div>
+              <h4 class="bd-module-title">Online Threat Prevention</h4>
+              <p class="bd-module-desc">Blocks phishing domains, fraudulent links, crypto-jackers, and drive-by exploits at the network layer.</p>
+              <div class="bd-module-footer">
+                <label class="nv-switch" title="Coming soon"><input type="checkbox" disabled><span class="nv-switch-slider"></span></label>
+                <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="openComingSoonModal('Online Threat Prevention', 'Network-level anti-phishing, malicious URL filtering, and encrypted web scan are coming soon.')">Settings</button>
+              </div>
+            </div>
+
+            <div class="bd-module-card is-coming-soon">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon red">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                </div>
+                <span class="bd-coming-soon">Coming Soon</span>
+              </div>
+              <h4 class="bd-module-title">Advanced Threat Defense</h4>
+              <p class="bd-module-desc">Behavioral heuristic engine that monitors running processes in real time to stop zero-day attacks.</p>
+              <div class="bd-module-footer">
+                <label class="nv-switch" title="Coming soon"><input type="checkbox" disabled><span class="nv-switch-slider"></span></label>
+                <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="openComingSoonModal('Advanced Threat Defense', 'Continuous behavioral monitoring and zero-day process isolation will arrive in an upcoming release.')">Open</button>
+              </div>
+            </div>
+
+            <div class="bd-module-card is-coming-soon">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon muted">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="9"/><line x1="15" y1="9" x2="15" y2="15"/><line x1="9" y1="15" x2="9" y2="21"/></svg>
+                </div>
+                <span class="bd-coming-soon">Coming Soon</span>
+              </div>
+              <h4 class="bd-module-title">Firewall</h4>
+              <p class="bd-module-desc">Filters inbound and outbound application traffic with stealth mode, port-scan blocking, and network profiles.</p>
+              <div class="bd-module-footer">
+                <label class="nv-switch" title="Coming soon"><input type="checkbox" disabled><span class="nv-switch-slider"></span></label>
+                <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="openComingSoonModal('Application Firewall', 'Per-app network rules, stealth mode, and intrusion detection are coming soon.')">Settings</button>
+              </div>
+            </div>
+
+            <div class="bd-module-card is-coming-soon">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon red">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+                </div>
+                <span class="bd-coming-soon">Coming Soon</span>
+              </div>
+              <h4 class="bd-module-title">Ransomware Remediation</h4>
+              <p class="bd-module-desc">Automatically backs up targeted documents and restores files instantly if unauthorized encryption is detected.</p>
+              <div class="bd-module-footer">
+                <label class="nv-switch" title="Coming soon"><input type="checkbox" disabled><span class="nv-switch-slider"></span></label>
+                <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="openComingSoonModal('Ransomware Remediation', 'Protected folder snapshots and automatic rollback against ransomware are coming soon.')">Settings</button>
+              </div>
+            </div>
+
+            <div class="bd-module-card is-coming-soon">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon muted">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                </div>
+                <span class="bd-coming-soon">Coming Soon</span>
+              </div>
+              <h4 class="bd-module-title">Vulnerability Scanner</h4>
+              <p class="bd-module-desc">Checks for outdated applications, missing OS security updates, weak passwords, and insecure Wi-Fi routers.</p>
+              <div class="bd-module-footer">
+                <label class="nv-switch" title="Coming soon"><input type="checkbox" disabled><span class="nv-switch-slider"></span></label>
+                <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="openComingSoonModal('Vulnerability Scanner', 'Automated OS, software, and Wi-Fi vulnerability assessment is coming soon.')">Scan</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== PAGE: PRIVACY (BITDEFENDER MODULES) ==================== -->
+        <div class="app-page" id="page-privacy">
+          <div class="bd-section-header">
+            <h3 class="bd-section-title">Active Privacy &amp; Identity Modules</h3>
+            <span class="nv-badge success"><span class="dot"></span>Zero-Knowledge Active</span>
+          </div>
+
+          <div class="bd-module-grid">
+            <div class="bd-module-card">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon safe">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21 2-2 2m-1.5 1.5L16 7l-1.5-1.5M16 7l-4 4m0 0a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78Z"/></svg>
+                </div>
+                <span class="nv-badge success">Active</span>
+              </div>
+              <h4 class="bd-module-title">Password Manager</h4>
+              <p class="bd-module-desc">Encrypted SQLCipher credential vault with password strength auditing, generator, and instant search.</p>
+              <div class="bd-module-footer">
+                <span style="font-size: 0.74rem; color: var(--nv-muted);">Local Enclave</span>
+                <button class="nv-btn nv-btn-sm" type="button" onclick="navigateTo('vault')">Open Vault</button>
+              </div>
+            </div>
+
+            <div class="bd-module-card">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon safe">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                </div>
+                <span class="nv-badge success">Active</span>
+              </div>
+              <h4 class="bd-module-title">2FA Authenticator</h4>
+              <p class="bd-module-desc">Hardware-isolated RFC 6238 TOTP code generator with 30-second live countdown and encrypted mesh sync.</p>
+              <div class="bd-module-footer">
+                <span style="font-size: 0.74rem; color: var(--nv-muted);">Live TOTP</span>
+                <button class="nv-btn nv-btn-sm" type="button" onclick="navigateTo('otp')">Open 2FA</button>
+              </div>
+            </div>
+
+            <div class="bd-module-card">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                </div>
+                <span class="nv-badge success">Integrated</span>
+              </div>
+              <h4 class="bd-module-title">Browser Autofill Extension</h4>
+              <p class="bd-module-desc">Zero-cloud local bridge connecting Chrome, Brave, Edge, and Firefox directly to your encrypted desktop node.</p>
+              <div class="bd-module-footer">
+                <span style="font-size: 0.74rem; color: var(--nv-muted);">Native Bridge</span>
+                <button class="nv-btn nv-btn-sm" type="button" onclick="navigateTo('settings')">Manage</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="bd-section-header">
+            <h3 class="bd-section-title">Expanded Privacy Suite</h3>
+            <span class="bd-coming-soon">Coming Soon — UI Preview</span>
+          </div>
+
+          <div class="bd-module-grid">
+            <div class="bd-module-card is-coming-soon">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                </div>
+                <span class="bd-coming-soon">Coming Soon</span>
+              </div>
+              <h4 class="bd-module-title">NextVault VPN</h4>
+              <p class="bd-module-desc">Encrypted WireGuard tunnel with automatic public Wi-Fi protection, kill switch, and split tunneling.</p>
+              <div class="bd-module-footer">
+                <label class="nv-switch" title="Coming soon"><input type="checkbox" disabled><span class="nv-switch-slider"></span></label>
+                <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="openComingSoonModal('NextVault VPN', 'Encrypted zero-log VPN tunnel with global server selection and kill switch is coming soon.')">Open VPN</button>
+              </div>
+            </div>
+
+            <div class="bd-module-card is-coming-soon">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon muted">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+                </div>
+                <span class="bd-coming-soon">Coming Soon</span>
+              </div>
+              <h4 class="bd-module-title">Safepay Browser</h4>
+              <p class="bd-module-desc">Hardened isolated desktop environment with virtual keyboard for banking and sensitive transactions.</p>
+              <div class="bd-module-footer">
+                <span style="font-size: 0.72rem; color: var(--nv-muted);">Isolated Sandbox</span>
+                <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="openComingSoonModal('Safepay Secure Browser', 'Isolated banking browser with clipboard shield and anti-keylogger protection is coming soon.')">Launch</button>
+              </div>
+            </div>
+
+            <div class="bd-module-card is-coming-soon">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon muted">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                </div>
+                <span class="bd-coming-soon">Coming Soon</span>
+              </div>
+              <h4 class="bd-module-title">Anti-Tracker</h4>
+              <p class="bd-module-desc">Stops invisible ad networks, fingerprinting scripts, and behavioral trackers across every browser.</p>
+              <div class="bd-module-footer">
+                <label class="nv-switch" title="Coming soon"><input type="checkbox" disabled><span class="nv-switch-slider"></span></label>
+                <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="openComingSoonModal('Anti-Tracker', 'Browser-wide tracker and fingerprinting protection is coming soon.')">Settings</button>
+              </div>
+            </div>
+
+            <div class="bd-module-card is-coming-soon">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon muted">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+                </div>
+                <span class="bd-coming-soon">Coming Soon</span>
+              </div>
+              <h4 class="bd-module-title">Video &amp; Audio Protection</h4>
+              <p class="bd-module-desc">Alerts and blocks unauthorized applications from accessing your webcam or microphone.</p>
+              <div class="bd-module-footer">
+                <label class="nv-switch" title="Coming soon"><input type="checkbox" disabled><span class="nv-switch-slider"></span></label>
+                <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="openComingSoonModal('Video & Audio Protection', 'Real-time webcam and microphone access guard is coming soon.')">Settings</button>
+              </div>
+            </div>
+
+            <div class="bd-module-card is-coming-soon">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon muted">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                </div>
+                <span class="bd-coming-soon">Coming Soon</span>
+              </div>
+              <h4 class="bd-module-title">Identity Theft Protection</h4>
+              <p class="bd-module-desc">Monitors dark web breaches for exposed emails, credentials, and personal records.</p>
+              <div class="bd-module-footer">
+                <span style="font-size: 0.72rem; color: var(--nv-muted);">Breach Watch</span>
+                <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="openComingSoonModal('Identity Theft Protection', 'Automated dark web credential and identity breach monitoring is coming soon.')">Open</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== PAGE: UTILITIES (BITDEFENDER MODULES) ==================== -->
+        <div class="app-page" id="page-utilities">
+          <div class="bd-section-header">
+            <h3 class="bd-section-title">Active Mesh &amp; Vault Utilities</h3>
+            <span class="nv-badge success"><span class="dot"></span>Operational</span>
+          </div>
+
+          <div class="bd-module-grid">
+            <div class="bd-module-card">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="6" height="6" x="9" y="2" rx="1"/><rect width="6" height="6" x="2" y="16" rx="1"/><rect width="6" height="6" x="16" y="16" rx="1"/><path d="M12 8v4m0 0H5v4m7-4h7v4"/></svg>
+                </div>
+                <span class="nv-badge success">Active</span>
+              </div>
+              <h4 class="bd-module-title">NexGrid P2P Mesh</h4>
+              <p class="bd-module-desc">Serverless multi-leader vault synchronization with live topology visualization and device pairing.</p>
+              <div class="bd-module-footer">
+                <span style="font-size: 0.74rem; color: var(--nv-muted);">E2E Sync</span>
+                <button class="nv-btn nv-btn-sm" type="button" onclick="navigateTo('grid')">Open Mesh</button>
+              </div>
+            </div>
+
+            <div class="bd-module-card">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon safe">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                </div>
+                <span class="nv-badge success">Daemon Ready</span>
+              </div>
+              <h4 class="bd-module-title">Background Sync Daemon</h4>
+              <p class="bd-module-desc">Keeps encrypted vault replicas in sync silently from the system tray without cloud storage.</p>
+              <div class="bd-module-footer">
+                <span style="font-size: 0.74rem; color: var(--nv-muted);">System Tray</span>
+                <button class="nv-btn nv-btn-sm" type="button" onclick="navigateTo('settings')">Configure</button>
+              </div>
+            </div>
+
+            <div class="bd-module-card">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                </div>
+                <span class="nv-badge info">Migration</span>
+              </div>
+              <h4 class="bd-module-title">Bulk Import &amp; Migration</h4>
+              <p class="bd-module-desc">Import credentials and TOTP accounts from Chrome, Bitwarden, 1Password, CSV, or JSON files.</p>
+              <div class="bd-module-footer">
+                <span style="font-size: 0.74rem; color: var(--nv-muted);">CSV / JSON</span>
+                <button class="nv-btn nv-btn-sm" type="button" onclick="openBulkImportModal('all')">Import</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="bd-section-header">
+            <h3 class="bd-section-title">System Performance &amp; Cleanup Tools</h3>
+            <span class="bd-coming-soon">Coming Soon — UI Preview</span>
+          </div>
+
+          <div class="bd-module-grid">
+            <div class="bd-module-card is-coming-soon">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon muted">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4"/><path d="m16.2 7.8 2.9-2.9"/><path d="M18 12h4"/><path d="m16.2 16.2 2.9 2.9"/><path d="M12 18v4"/><path d="m4.9 19.1 2.9-2.9"/><path d="M2 12h4"/><path d="m4.9 4.9 2.9 2.9"/></svg>
+                </div>
+                <span class="bd-coming-soon">Coming Soon</span>
+              </div>
+              <h4 class="bd-module-title">OneClick Optimizer</h4>
+              <p class="bd-module-desc">Clears junk files, temporary caches, and orphaned system artifacts to reclaim disk space and speed.</p>
+              <div class="bd-module-footer">
+                <span style="font-size: 0.72rem; color: var(--nv-muted);">Disk &amp; Cache</span>
+                <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="openComingSoonModal('OneClick Optimizer', 'Automated disk cleanup, browser cache purging, and startup optimization are coming soon.')">Optimize</button>
+              </div>
+            </div>
+
+            <div class="bd-module-card is-coming-soon">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon red">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                </div>
+                <span class="bd-coming-soon">Coming Soon</span>
+              </div>
+              <h4 class="bd-module-title">File Shredder</h4>
+              <p class="bd-module-desc">Permanently destroys sensitive files with multi-pass cryptographic overwrites beyond forensic recovery.</p>
+              <div class="bd-module-footer">
+                <span style="font-size: 0.72rem; color: var(--nv-muted);">Secure Erase</span>
+                <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="openComingSoonModal('File Shredder', 'Drag-and-drop permanent cryptographic file shredding is coming soon.')">Open</button>
+              </div>
+            </div>
+
+            <div class="bd-module-card is-coming-soon">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon muted">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+                </div>
+                <span class="bd-coming-soon">Coming Soon</span>
+              </div>
+              <h4 class="bd-module-title">Profiles (Work / Game / Movie)</h4>
+              <p class="bd-module-desc">Automatically adapts notifications, background scans, and system power when working or gaming.</p>
+              <div class="bd-module-footer">
+                <label class="nv-switch" title="Coming soon"><input type="checkbox" disabled><span class="nv-switch-slider"></span></label>
+                <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="openComingSoonModal('System Profiles', 'Work, Movie, Game, and Public Wi-Fi automatic profiles are coming soon.')">Configure</button>
+              </div>
+            </div>
+
+            <div class="bd-module-card is-coming-soon">
+              <div class="bd-module-header">
+                <div class="bd-tile-icon muted">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                </div>
+                <span class="bd-coming-soon">Coming Soon</span>
+              </div>
+              <h4 class="bd-module-title">Anti-Theft</h4>
+              <p class="bd-module-desc">Remotely locate, lock, sound an alarm, or trigger an emergency wipe on lost or stolen devices.</p>
+              <div class="bd-module-footer">
+                <span style="font-size: 0.72rem; color: var(--nv-muted);">Device Locator</span>
+                <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="openComingSoonModal('Anti-Theft', 'Remote device locate, lock, and alert tools are coming soon.')">Open</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== PAGE: NOTIFICATIONS ==================== -->
+        <div class="app-page" id="page-notifications">
+          <div class="bd-section-header">
+            <div>
+              <h3 class="bd-section-title">Security Activity &amp; Alerts</h3>
+              <span class="bd-section-sub">Real-time vault, mesh, and protection notifications</span>
+            </div>
+            <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" onclick="navigateTo('security'); loadTrustLedger();">View Full Trust Ledger</button>
+          </div>
+
+          <div class="bd-notif-item">
+            <span class="bd-notif-dot safe"></span>
+            <div style="flex: 1;">
+              <div style="font-weight: 700; font-size: 0.86rem; color: var(--nv-text-strong);">Zero-Knowledge Vault Enclave Unlocked</div>
+              <div style="font-size: 0.76rem; color: var(--nv-text-secondary); margin-top: 2px;">SQLCipher AES-256 local encryption and cryptographic integrity baseline verified.</div>
+            </div>
+            <span class="nv-badge success">Safe</span>
+          </div>
+
+          <div class="bd-notif-item">
+            <span class="bd-notif-dot info"></span>
+            <div style="flex: 1;">
+              <div style="font-weight: 700; font-size: 0.86rem; color: var(--nv-text-strong);">Background Mesh Sync Daemon Active</div>
+              <div style="font-size: 0.76rem; color: var(--nv-text-secondary); margin-top: 2px;">Multi-leader P2P synchronization is armed and ready for paired devices.</div>
+            </div>
+            <span class="nv-badge info">Mesh</span>
+          </div>
+
+          <div class="bd-notif-item">
+            <span class="bd-notif-dot warning"></span>
+            <div style="flex: 1;">
+              <div style="font-weight: 700; font-size: 0.86rem; color: var(--nv-text-strong);">Real-Time Antivirus &amp; Firewall Modules</div>
+              <div style="font-size: 0.76rem; color: var(--nv-text-secondary); margin-top: 2px;">Antivirus, Online Threat Prevention, Ransomware Remediation, and VPN are scheduled for upcoming releases.</div>
+            </div>
+            <span class="bd-coming-soon">Coming Soon</span>
+          </div>
+        </div>
+
+        <!-- ==================== PAGE 1: VAULT ==================== -->
+        <div class="app-page" id="page-vault">
+
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; gap: 0.5rem;">
             <div class="search-box" style="flex: 1; max-width: 420px; margin-bottom: 0;">
               <span>🔍</span>
@@ -659,10 +1282,10 @@
             </div>
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
               <button class="nv-btn nv-btn-danger" onclick="deleteAllPasswords()" title="Delete all saved passwords from vault and mesh">
-                <span>🗑 Delete All</span>
+                <span>Delete All</span>
               </button>
               <button class="nv-btn nv-btn-ghost" onclick="openBulkImportModal('vault')">
-                <span>📥 Import</span>
+                <span>Import</span>
               </button>
               <button class="nv-btn" onclick="toggleAddCredentialForm()">
                 <span id="add-cred-btn-text">+ Add Credential</span>
@@ -783,10 +1406,10 @@
             </div>
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
               <button class="nv-btn nv-btn-danger" onclick="deleteAllOTPs()" title="Delete all saved 2FA authenticators from vault and mesh">
-                <span>🗑 Delete All</span>
+                <span>Delete All</span>
               </button>
               <button class="nv-btn nv-btn-ghost" onclick="openBulkImportModal('otp')">
-                <span>📥 Import 2FA</span>
+                <span>Import 2FA</span>
               </button>
               <button class="nv-btn" onclick="toggleAddOtpForm()">
                 <span id="add-otp-btn-text">+ Add Authenticator</span>
@@ -842,12 +1465,12 @@
 
         <!-- ==================== PAGE 3: NEXGRID SYNC ==================== -->
         <div class="app-page" id="page-grid">
-          
+
           <!-- Live Neural Mesh Topology & Motion Design Visualizer -->
           <div class="nv-card" style="margin-bottom: 1.25rem; padding: 0; overflow: hidden;">
             <div class="nv-mesh-toolbar">
               <div style="display: flex; align-items: center; gap: 0.65rem;">
-                <div style="font-weight: 600; color: #fff; font-size: 0.95rem; display: flex; align-items: center; gap: 0.5rem;">
+                <div style="font-weight: 700; color: var(--nv-text-strong); font-size: 0.94rem; display: flex; align-items: center; gap: 0.5rem;">
                   <span class="nv-pulse-dot" id="mesh-topo-dot"></span>
                   <span>NexGrid Serverless Mesh Topology</span>
                 </div>
@@ -884,22 +1507,22 @@
                   </div>
                   <button type="button" onclick="desktopMeshVisualizer.closeInspector()" style="background: none; border: none; color: var(--nv-muted); cursor: pointer; font-size: 0.85rem;">✕</button>
                 </div>
-                <div style="font-size: 0.72rem; font-family: var(--nv-font-mono); color: var(--nv-text-secondary); margin-bottom: 0.75rem; display: flex; flex-direction: column; gap: 0.35rem;">
-                  <div style="display: flex; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 2px;">
-                    <span style="color: var(--nv-muted);">Type:</span>
+                <div style="font-size: 0.72rem; font-family: var(--nv-font-mono); color: #cbd5e1; margin-bottom: 0.75rem; display: flex; flex-direction: column; gap: 0.35rem;">
+                  <div style="display: flex; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 2px;">
+                    <span style="color: #8b95a8;">Type:</span>
                     <span id="d-ins-type" style="color: #fff;">Mobile Phone</span>
                   </div>
-                  <div style="display: flex; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 2px;">
-                    <span style="color: var(--nv-muted);">Channel:</span>
-                    <span id="d-ins-channel" style="color: var(--nv-primary);">Direct WebRTC</span>
+                  <div style="display: flex; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 2px;">
+                    <span style="color: #8b95a8;">Channel:</span>
+                    <span id="d-ins-channel" style="color: var(--nv-safe-bright);">Direct WebRTC</span>
                   </div>
-                  <div style="display: flex; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 2px;">
-                    <span style="color: var(--nv-muted);">Latency:</span>
-                    <span id="d-ins-latency" style="color: var(--nv-accent);">14 ms</span>
+                  <div style="display: flex; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 2px;">
+                    <span style="color: #8b95a8;">Latency:</span>
+                    <span id="d-ins-latency" style="color: var(--nv-primary);">14 ms</span>
                   </div>
                   <div style="display: flex; justify-content: space-between;">
-                    <span style="color: var(--nv-muted);">Safe Window:</span>
-                    <span id="d-ins-safe" style="color: var(--nv-primary); font-weight: 700;">23h 48m</span>
+                    <span style="color: #8b95a8;">Safe Window:</span>
+                    <span id="d-ins-safe" style="color: var(--nv-safe-bright); font-weight: 700;">23h 48m</span>
                   </div>
                 </div>
                 <div style="display: flex; flex-direction: column; gap: 0.35rem;">
@@ -920,7 +1543,7 @@
           <!-- Relay Connection Card -->
           <div class="nv-card" style="margin-bottom: 1.25rem;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-              <div style="font-weight: 600; color: #fff;">NexGrid P2P Mesh</div>
+              <div style="font-weight: 700; color: var(--nv-text-strong);">NexGrid P2P Mesh</div>
               <span class="nv-badge" id="grid-badge"><span class="dot"></span>stopped</span>
             </div>
             <div class="form-group">
@@ -930,11 +1553,11 @@
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
               <button class="nv-btn" onclick="startGrid()">Start NexGrid</button>
               <button class="nv-btn nv-btn-ghost" onclick="stopGrid()">Stop</button>
-              <button class="nv-btn nv-btn-accent" onclick="requestPair()">Generate Pairing Code</button>
+              <button class="nv-btn nv-btn-safe" onclick="requestPair()">Generate Pairing Code</button>
             </div>
 
             <!-- Active Pairing Code Banner -->
-            <div id="pair-code-box" style="display: none; margin-top: 1rem; padding: 1rem; border-radius: var(--nv-radius-sm); background: var(--nv-primary-light); border: 1px solid var(--nv-border-strong);">
+            <div id="pair-code-box" style="display: none; margin-top: 1rem; padding: 1rem; border-radius: var(--nv-radius-sm); background: var(--nv-primary-light); border: 1px solid var(--nv-border-accent);">
               <div style="font-size: 0.75rem; color: var(--nv-text-secondary); text-transform: uppercase;">Active Pairing Code (Enter on Any Peer Node):</div>
               <div style="font-size: 1.8rem; font-weight: 700; color: var(--nv-primary); letter-spacing: 6px; margin: 0.35rem 0;" id="pair-code-val">------</div>
               <div style="font-size: 0.72rem; color: var(--nv-muted);">Valid for 5 minutes. Enter this 6-digit code on another mesh node (mobile or desktop) to link and sync bidirectionally.</div>
@@ -951,10 +1574,10 @@
             </div>
 
             <!-- Incoming Pairing Request Banner -->
-            <div id="pair-approval-box" style="display: none; margin-top: 1rem; padding: 1rem; border-radius: var(--nv-radius-sm); background: var(--nv-accent-light); border: 1px solid var(--nv-border-accent);">
+            <div id="pair-approval-box" style="display: none; margin-top: 1rem; padding: 1rem; border-radius: var(--nv-radius-sm); background: var(--nv-primary-light); border: 1px solid var(--nv-border-accent);">
               <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem;">
                 <div>
-                  <div style="font-weight: 600; color: #fff;">Incoming Pairing Request</div>
+                  <div style="font-weight: 700; color: var(--nv-text-strong);">Incoming Pairing Request</div>
                   <div style="font-size: 0.8rem; color: var(--nv-text-secondary);" id="pair-req-desc">A mesh peer wants to link with this vault.</div>
                 </div>
                 <div style="display: flex; gap: 0.5rem;">
@@ -968,7 +1591,7 @@
           <!-- Trusted Network Devices List -->
           <div class="nv-card" style="margin-bottom: 1.25rem;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.85rem;">
-              <div style="font-weight: 600; color: #fff;">Trusted Mesh Peers</div>
+              <div style="font-weight: 700; color: var(--nv-text-strong);">Trusted Mesh Peers</div>
               <button class="nv-btn nv-btn-ghost nv-btn-sm" onclick="loadTrustedDevicesUI()">Refresh</button>
             </div>
             <div id="trusted-devices-list">
@@ -979,7 +1602,7 @@
           <!-- Network Event Log -->
           <div class="nv-card">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.65rem;">
-              <div style="font-size: 0.8rem; font-weight: 600; color: var(--nv-muted);">Network Activity Log</div>
+              <div style="font-size: 0.82rem; font-weight: 700; color: var(--nv-text-secondary);">Network Activity Log</div>
               <button class="nv-btn nv-btn-ghost nv-btn-sm" onclick="$('grid-log').textContent = '>> Log cleared.'">Clear</button>
             </div>
             <div class="nv-terminal" id="grid-log" style="max-height: 180px; overflow-y: auto;">
@@ -990,20 +1613,18 @@
 
         <!-- ==================== PAGE 4: SECURITY CENTER ==================== -->
         <div class="app-page" id="page-security">
-          
+
           <!-- Incoming Peer Extension Approval Requests Container -->
-          <div id="incoming-extension-requests-container" style="display: none; margin-bottom: 1.25rem;">
-            <!-- Populated dynamically when mesh peers request offline window extension -->
-          </div>
+          <div id="incoming-extension-requests-container" style="display: none; margin-bottom: 1.25rem;"></div>
 
           <!-- Pending Local Request Banner -->
-          <div id="pending-extension-banner" style="display: none; margin-bottom: 1.25rem; padding: 1rem 1.25rem; background: rgba(14, 165, 233, 0.12); border: 1px solid var(--nv-accent); border-radius: var(--nv-radius);">
+          <div id="pending-extension-banner" style="display: none; margin-bottom: 1.25rem; padding: 1rem 1.25rem; background: var(--nv-primary-light); border: 1px solid var(--nv-border-accent); border-radius: var(--nv-radius);">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
-              <div style="font-weight: 600; color: #fff; display: flex; align-items: center; gap: 0.5rem;">
-                <span class="nv-spinner" style="display: inline-block; width: 14px; height: 14px; border: 2px solid var(--nv-accent); border-top-color: transparent; border-radius: 50%; animation: spin 1s linear infinite;"></span>
+              <div style="font-weight: 700; color: var(--nv-text-strong); display: flex; align-items: center; gap: 0.5rem;">
+                <span class="nv-spinner" style="display: inline-block; width: 14px; height: 14px; border: 2px solid var(--nv-primary); border-top-color: transparent; border-radius: 50%; animation: spin 1s linear infinite;"></span>
                 <span>Extension Request Awaiting Mesh Peer Approval</span>
               </div>
-              <span class="nv-badge" id="pending-extension-duration-badge" style="background: var(--nv-accent); color: #fff;">1 Month</span>
+              <span class="nv-badge active" id="pending-extension-duration-badge">1 Month</span>
             </div>
             <p style="font-size: 0.78rem; color: var(--nv-text-secondary); margin: 0 0 0.75rem;">
               Broadcasted request to your paired devices across NexGrid. Please tap <strong>"Approve"</strong> on your mobile or secondary desktop device.
@@ -1017,8 +1638,7 @@
           <!-- Dead Man's Switch & Offline Deadline Card -->
           <div class="nv-card" style="margin-bottom: 1.25rem;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
-              <div style="font-weight: 600; color: #fff; font-size: 1rem; display: flex; align-items: center; gap: 0.5rem;">
-                <span>🛡️</span>
+              <div style="font-weight: 700; color: var(--nv-text-strong); font-size: 1rem; display: flex; align-items: center; gap: 0.5rem;">
                 <span>Dead Man's Switch &amp; Offline Security Window</span>
               </div>
               <span class="nv-badge success" id="security-window-badge">24h Heartbeat Active</span>
@@ -1026,25 +1646,27 @@
             <p style="font-size: 0.8rem; color: var(--nv-muted); margin-bottom: 1rem;">
               Enforces a cryptographic check-in schedule. If this device remains offline past the deadline without a peer-approved extension, memory secrets zero out and database access locks down.
             </p>
-            
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; padding: 1rem 1.25rem; background: var(--nv-bg-2); border-radius: var(--nv-radius-sm); border: 1px solid var(--nv-border);">
+
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; padding: 1rem 1.25rem; background: var(--nv-surface-2); border-radius: var(--nv-radius-sm); border: 1px solid var(--nv-border);">
               <div style="display: flex; align-items: center; gap: 1rem;">
-                <div style="font-size: 2rem;">⏳</div>
+                <div class="bd-tile-icon safe">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                </div>
                 <div>
-                  <div style="font-size: 0.72rem; color: var(--nv-muted); text-transform: uppercase; letter-spacing: 0.05em;">Security Window Remaining</div>
-                  <div style="font-size: 1.35rem; font-weight: 700; color: var(--nv-primary); font-family: var(--nv-font-mono);" id="security-deadline-countdown">24 hours remaining</div>
+                  <div style="font-size: 0.71rem; color: var(--nv-muted); text-transform: uppercase; letter-spacing: 0.05em;">Security Window Remaining</div>
+                  <div style="font-size: 1.3rem; font-weight: 700; color: var(--nv-safe-bright); font-family: var(--nv-font-mono);" id="security-deadline-countdown">24 hours remaining</div>
                   <div style="font-size: 0.72rem; color: var(--nv-muted); margin-top: 2px;" id="security-deadline-target">Deadline: Calculating...</div>
                 </div>
               </div>
               <button class="nv-btn nv-btn-sm" id="security-checkin-btn" onclick="checkInSecurityNow()" title="Confirm manual check-in (standalone single-device mode only)">
-                🔄 Check-In Now
+                Check-In Now
               </button>
-              <span class="nv-badge success" id="security-mesh-lock-badge" style="display: none;">🔒 Mesh-Locked</span>
+              <span class="nv-badge success" id="security-mesh-lock-badge" style="display: none;">Mesh-Locked</span>
             </div>
 
             <!-- Mesh Quorum Extension Controls -->
             <div style="padding: 1rem; background: var(--nv-surface-2); border-radius: var(--nv-radius-sm); border: 1px solid var(--nv-border);">
-              <div style="font-weight: 600; font-size: 0.85rem; color: #fff; margin-bottom: 0.35rem;">Request Offline Security Extension</div>
+              <div style="font-weight: 700; font-size: 0.85rem; color: var(--nv-text-strong); margin-bottom: 0.35rem;">Request Offline Security Extension</div>
               <p style="font-size: 0.75rem; color: var(--nv-muted); margin-bottom: 0.85rem;" id="security-mesh-lock-note">
                 Traveling offline? Request an extension approved by paired nodes in your NexGrid mesh.
               </p>
@@ -1055,8 +1677,8 @@
                   <option value="1month" selected>1 Month (30 Days)</option>
                   <option value="3months">3 Months (90 Days Quorum)</option>
                 </select>
-                <button class="nv-btn nv-btn-accent nv-btn-sm" type="button" onclick="requestSecurityExtension(false)">
-                  🌐 Request Mesh Peer Approval
+                <button class="nv-btn nv-btn-sm" type="button" onclick="requestSecurityExtension(false)">
+                  Request Mesh Peer Approval
                 </button>
                 <button class="nv-btn nv-btn-ghost nv-btn-sm" id="security-standalone-ext-btn" type="button" onclick="requestSecurityExtension(true)" title="For single standalone devices without mesh peers">
                   Standalone Grace Extension
@@ -1065,8 +1687,8 @@
             </div>
 
             <!-- Grant Safe Period Extension to Peer Device Card -->
-            <div style="margin-top: 1rem; padding: 1rem; background: rgba(16, 185, 129, 0.06); border-radius: var(--nv-radius-sm); border: 1px solid rgba(16, 185, 129, 0.25);">
-              <div style="font-weight: 600; font-size: 0.85rem; color: #fff; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.5rem;">
+            <div style="margin-top: 1rem; padding: 1rem; background: var(--nv-safe-light); border-radius: var(--nv-radius-sm); border: 1px solid var(--nv-safe-border);">
+              <div style="font-weight: 700; font-size: 0.85rem; color: var(--nv-text-strong); margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.5rem;">
                 <span class="nv-pulse-dot"></span>
                 <span>Grant Safe Period Extension to Another Device in Mesh</span>
               </div>
@@ -1083,7 +1705,7 @@
                   <option value="1month">+1 Month Safe</option>
                   <option value="3months">+3 Months Safe</option>
                 </select>
-                <button class="nv-btn nv-btn-sm" type="button" onclick="grantPeerExtensionFromSelect()">
+                <button class="nv-btn nv-btn-safe nv-btn-sm" type="button" onclick="grantPeerExtensionFromSelect()">
                   Grant Peer Extension
                 </button>
               </div>
@@ -1093,7 +1715,7 @@
           <!-- Cryptographic Integrity & Tamper Detection Card -->
           <div class="nv-card" style="margin-bottom: 1.25rem;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
-              <div style="font-weight: 600; color: #fff;">Cryptographic Integrity &amp; Tamper Monitor</div>
+              <div style="font-weight: 700; color: var(--nv-text-strong);">Cryptographic Integrity &amp; Tamper Monitor</div>
               <span class="nv-badge success" id="integrity-status-badge">Checksums Verified</span>
             </div>
             <p style="font-size: 0.8rem; color: var(--nv-muted); margin-bottom: 1rem;">
@@ -1108,7 +1730,7 @@
           <!-- Trust Ledger Audit Trail Card -->
           <div class="nv-card" style="margin-bottom: 1.25rem;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
-              <div style="font-weight: 600; color: #fff;">Append-Only Cryptographic Trust Ledger</div>
+              <div style="font-weight: 700; color: var(--nv-text-strong);">Append-Only Cryptographic Trust Ledger</div>
               <button class="nv-btn nv-btn-ghost nv-btn-sm" onclick="loadTrustLedger()">Refresh Log</button>
             </div>
             <p style="font-size: 0.78rem; color: var(--nv-muted); margin-bottom: 0.75rem;">
@@ -1120,11 +1742,11 @@
           </div>
 
           <!-- Danger Zone: Emergency Reset -->
-          <div class="nv-card" style="border-color: rgba(229, 72, 77, 0.35); background: rgba(229, 72, 77, 0.04); margin-bottom: 1.25rem;">
-            <div style="font-weight: 600; color: var(--nv-danger); margin-bottom: 0.4rem;">
+          <div class="nv-card" style="border-color: rgba(237, 28, 36, 0.35); background: var(--nv-danger-light); margin-bottom: 1.25rem;">
+            <div style="font-weight: 700; color: var(--nv-danger); margin-bottom: 0.4rem;">
               Emergency Vault Reset
             </div>
-            <p style="font-size: 0.8rem; color: var(--nv-muted); margin-bottom: 1rem;">
+            <p style="font-size: 0.8rem; color: var(--nv-text-secondary); margin-bottom: 1rem;">
               Permanently zeroes all master keys from RAM, overwrites the encrypted database file with multiple passes of cryptographic pseudorandom noise, unlinks all keystores, and halts the process.
             </p>
             <button class="nv-btn nv-btn-danger" onclick="triggerNuke()">
@@ -1137,13 +1759,38 @@
         <!-- ==================== PAGE 5: SETTINGS ==================== -->
         <div class="app-page" id="page-settings">
 
+          <!-- Bitdefender Appearance & Interface Card -->
+          <div class="nv-card" style="margin-bottom: 1.25rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;">
+              <div>
+                <div style="font-weight: 700; color: var(--nv-text-strong); font-size: 0.96rem;">Interface Theme &amp; Desktop Widget</div>
+                <div style="font-size: 0.78rem; color: var(--nv-muted); margin-top: 2px;">
+                  Switch between Bitdefender Dark Charcoal and Clean Light themes.
+                </div>
+              </div>
+              <div style="display: flex; gap: 0.5rem;">
+                <button class="nv-btn nv-btn-sm" type="button" id="theme-btn-dark" onclick="setTheme('dark')">Dark Theme</button>
+                <button class="nv-btn nv-btn-ghost nv-btn-sm" type="button" id="theme-btn-light" onclick="setTheme('light')">Light Theme</button>
+              </div>
+            </div>
+            <div style="margin-top: 1rem; padding-top: 0.9rem; border-top: 1px solid var(--nv-border); display: flex; align-items: center; justify-content: space-between; gap: 1rem;">
+              <div>
+                <div style="font-weight: 600; font-size: 0.85rem; color: var(--nv-text-strong); display: flex; align-items: center; gap: 0.5rem;">
+                  <span>Floating Desktop Security Widget</span>
+                  <span class="bd-coming-soon">Coming Soon</span>
+                </div>
+                <div style="font-size: 0.75rem; color: var(--nv-muted); margin-top: 2px;">Always-on-top mini protection orb showing live security health and quick scan drop zone.</div>
+              </div>
+              <label class="nv-switch" title="Coming soon"><input type="checkbox" disabled><span class="nv-switch-slider"></span></label>
+            </div>
+          </div>
+
           <!-- Background Mesh Sync Daemon Card -->
-          <div class="nv-card" id="desktop-daemon-card" style="margin-bottom: 1.25rem; border-color: rgba(16, 185, 129, 0.35);">
+          <div class="nv-card" id="desktop-daemon-card" style="margin-bottom: 1.25rem; border-color: var(--nv-safe-border);">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.65rem;">
               <div>
-                <div style="font-weight: 700; color: #fff; font-size: 0.96rem; display: flex; align-items: center; gap: 0.45rem;">
-                  <span>⚡</span>
-                  <span>Background Mesh Sync Daemon</span>
+                <div style="font-weight: 700; color: var(--nv-text-strong); font-size: 0.96rem;">
+                  Background Mesh Sync Daemon
                 </div>
                 <div style="font-size: 0.78rem; color: var(--nv-muted); margin-top: 2px;">
                   When you close the window normally, NextVault hides to the system tray and keeps encrypted multi-leader sync alive. OS shutdown or explicit Quit always stops it cleanly.
@@ -1157,7 +1804,7 @@
 
             <div class="nv-daemon-notif-preview" style="margin-bottom: 0.85rem;">
               <div class="nv-daemon-notif-top">
-                <span style="font-weight: 700; color: #f8fafc; font-size: 0.82rem;">NextVault Desktop Tray Daemon</span>
+                <span style="font-weight: 700; color: var(--nv-text-strong); font-size: 0.82rem;">NextVault Desktop Tray Daemon</span>
                 <span class="nv-badge success" id="daemon-settings-badge" style="font-size: 0.62rem; padding: 2px 8px;">ACTIVE</span>
               </div>
               <div class="nv-daemon-notif-slogan" id="daemon-settings-slogan">
@@ -1177,10 +1824,10 @@
               </button>
             </div>
           </div>
-          
+
           <!-- Identity & Token Card -->
           <div class="nv-card" style="margin-bottom: 1.25rem;">
-            <div style="font-weight: 600; color: #fff; margin-bottom: 0.25rem;">Vault Identity &amp; Bootstrap Token</div>
+            <div style="font-weight: 700; color: var(--nv-text-strong); margin-bottom: 0.25rem;">Vault Identity &amp; Bootstrap Token</div>
             <p style="font-size: 0.8rem; color: var(--nv-muted); margin-bottom: 1rem;">
               Your identity token is used to pair mobile and extension apps to this vault without exposing master secrets.
             </p>
@@ -1195,20 +1842,20 @@
 
           <!-- Bulk Import Data Card -->
           <div class="nv-card" style="margin-bottom: 1.25rem;">
-            <div style="font-weight: 600; color: #fff; margin-bottom: 0.4rem;">Data &amp; Migration</div>
+            <div style="font-weight: 700; color: var(--nv-text-strong); margin-bottom: 0.4rem;">Data &amp; Migration</div>
             <p style="font-size: 0.8rem; color: var(--nv-muted); margin-bottom: 1rem;">
               Bulk import credentials and 2FA accounts from Chrome, Bitwarden, 1Password, or standard CSV/JSON files.
             </p>
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-              <button class="nv-btn nv-btn-accent" onclick="openBulkImportModal('all')">📥 Bulk Import Passwords &amp; OTPs</button>
-              <button class="nv-btn nv-btn-danger" onclick="deleteAllVault()">🗑 Delete All Vault Items</button>
+              <button class="nv-btn" onclick="openBulkImportModal('all')">Bulk Import Passwords &amp; OTPs</button>
+              <button class="nv-btn nv-btn-danger" onclick="deleteAllVault()">Delete All Vault Items</button>
             </div>
           </div>
 
           <!-- Browser Extension Integration Card -->
           <div class="nv-card" style="margin-bottom: 1.25rem;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
-              <div style="font-weight: 600; color: #fff;">Browser Extension Integration</div>
+              <div style="font-weight: 700; color: var(--nv-text-strong);">Browser Extension Integration</div>
               <span class="nv-badge success" id="extension-status-badge">Auto-Installed</span>
             </div>
             <p style="font-size: 0.8rem; color: var(--nv-muted); margin-bottom: 1rem;">
@@ -1217,12 +1864,12 @@
             <div style="font-size: 0.75rem; color: var(--nv-muted); margin-bottom: 0.6rem;">
               Extension ID: <code class="nv-mono" style="color: var(--nv-primary);">ajnjodilfppgppkekhgmkahlnjngampj</code>
             </div>
-            <div id="extension-detected-browsers" style="font-size: 0.75rem; color: #fff; margin-bottom: 0.75rem;">
+            <div id="extension-detected-browsers" style="font-size: 0.75rem; color: var(--nv-text-strong); margin-bottom: 0.75rem;">
               Integrated with system default browsers.
             </div>
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
               <button class="nv-btn nv-btn-ghost nv-btn-sm" onclick="reinstallBrowserExtension()">
-                🔄 Re-Register Extension to Browsers
+                Re-Register Extension to Browsers
               </button>
             </div>
           </div>
@@ -1230,7 +1877,7 @@
           <!-- Software Updates Card -->
           <div class="nv-card" style="margin-bottom: 1.25rem;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
-              <div style="font-weight: 600; color: #fff;">Application Updates</div>
+              <div style="font-weight: 700; color: var(--nv-text-strong);">Application Updates</div>
               <span class="nv-badge" id="settings-version-badge">Current: checking...</span>
             </div>
             <p style="font-size: 0.8rem; color: var(--nv-muted); margin-bottom: 1rem;" id="settings-update-desc">
@@ -1238,14 +1885,14 @@
             </p>
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;" id="settings-update-actions">
               <button class="nv-btn nv-btn-ghost" onclick="checkForUpdates(true)">Check for Updates</button>
-              <button class="nv-btn nv-btn-accent" id="settings-update-btn" style="display: none;" onclick="applyAppUpdate()">Update &amp; Restart Now</button>
+              <button class="nv-btn" id="settings-update-btn" style="display: none;" onclick="applyAppUpdate()">Update &amp; Restart Now</button>
             </div>
           </div>
 
           <!-- Auto-Lock Inactivity Card -->
           <div class="nv-card" style="margin-bottom: 1.25rem;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
-              <div style="font-weight: 600; color: #fff;">Inactivity Auto-Lock</div>
+              <div style="font-weight: 700; color: var(--nv-text-strong);">Inactivity Auto-Lock</div>
               <span class="nv-badge success" id="autolock-current-badge">5 Minutes</span>
             </div>
             <p style="font-size: 0.8rem; color: var(--nv-muted); margin-bottom: 0.85rem;">
@@ -1264,39 +1911,12 @@
             </div>
           </div>
 
-          <!-- Security Dead Man's Switch & Window Countdown Card -->
-          <div class="nv-card" style="margin-bottom: 1.25rem;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
-              <div style="font-weight: 600; color: #fff;">Dead Man's Switch &amp; Security Window</div>
-              <span class="nv-badge" id="security-window-badge">24h Heartbeat</span>
-            </div>
-            <p style="font-size: 0.8rem; color: var(--nv-muted); margin-bottom: 0.85rem;">
-              Requires a periodic check-in. If the device remains offline past the deadline, the vault locks down. You can extend the security window below.
-            </p>
-            <div style="display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; padding: 0.75rem 1rem; background: var(--nv-bg-2); border-radius: var(--nv-radius-sm); border: 1px solid var(--nv-border);">
-              <div style="font-size: 1.4rem;">⏳</div>
-              <div>
-                <div style="font-size: 0.72rem; color: var(--nv-muted); text-transform: uppercase;">Offline Security Deadline Remaining</div>
-                <div style="font-size: 1.15rem; font-weight: 700; color: var(--nv-primary); font-family: var(--nv-font-mono);" id="security-deadline-countdown">24 hours remaining</div>
-              </div>
-            </div>
-            <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
-              <label class="nv-label" style="margin-bottom: 0;">Request Window Extension:</label>
-              <select class="nv-input" id="setting-security-extension-select" style="max-width: 180px;">
-                <option value="1week">1 Week</option>
-                <option value="1month">1 Month</option>
-                <option value="3months">3 Months (Quorum)</option>
-              </select>
-              <button class="nv-btn nv-btn-accent nv-btn-sm" type="button" onclick="requestSecurityExtension()">Request Extension</button>
-            </div>
-          </div>
-
           <!-- Danger Zone: Emergency Reset -->
-          <div class="nv-card" style="border-color: rgba(229, 72, 77, 0.35); background: rgba(229, 72, 77, 0.03); margin-bottom: 1.25rem;">
-            <div style="font-weight: 600; color: var(--nv-danger); margin-bottom: 0.4rem;">
+          <div class="nv-card" style="border-color: rgba(237, 28, 36, 0.35); background: var(--nv-danger-light); margin-bottom: 1.25rem;">
+            <div style="font-weight: 700; color: var(--nv-danger); margin-bottom: 0.4rem;">
               Danger Zone: Emergency Vault Reset
             </div>
-            <p style="font-size: 0.8rem; color: var(--nv-muted); margin-bottom: 1rem;">
+            <p style="font-size: 0.8rem; color: var(--nv-text-secondary); margin-bottom: 1rem;">
               Emergency self-destruct protocol: Immediately destroys all local cryptographic keys, overwrites and deletes the local SQLCipher database file, invalidates browser tokens, and halts execution.
             </p>
             <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center;">
@@ -1306,8 +1926,8 @@
           </div>
 
           <!-- Session Control -->
-          <div class="nv-card" style="border-color: rgba(255, 255, 255, 0.1);">
-            <div style="font-weight: 600; color: #fff; margin-bottom: 0.5rem;">Session Control</div>
+          <div class="nv-card">
+            <div style="font-weight: 700; color: var(--nv-text-strong); margin-bottom: 0.5rem;">Session Control</div>
             <p style="font-size: 0.8rem; color: var(--nv-muted); margin-bottom: 1rem;">
               Lock your vault immediately to encrypt secrets in memory.
             </p>
@@ -1318,6 +1938,28 @@
 
       </div>
     </main>
+  </div>
+
+  <!-- Coming Soon Antivirus Preview Modal -->
+  <div id="coming-soon-modal" class="nv-modal-backdrop" style="display: none;" onclick="if (event.target === this) closeComingSoonModal()">
+    <div class="nv-modal" style="max-width: 440px;">
+      <div class="nv-modal-header">
+        <div style="display: flex; align-items: center; gap: 0.55rem;">
+          <span class="nv-modal-title" id="coming-soon-title">Module Preview</span>
+          <span class="bd-coming-soon">Coming Soon</span>
+        </div>
+        <button class="nv-btn-icon" type="button" onclick="closeComingSoonModal()">✕</button>
+      </div>
+      <div class="nv-modal-body">
+        <p id="coming-soon-desc" style="font-size: 0.84rem; color: var(--nv-text-secondary); line-height: 1.55; margin: 0 0 0.85rem;"></p>
+        <div style="padding: 0.75rem 0.9rem; border-radius: var(--nv-radius-sm); background: var(--nv-surface-2); border: 1px solid var(--nv-border); font-size: 0.76rem; color: var(--nv-muted);">
+          This Bitdefender-style security module is currently a UI preview. Your active Password Vault, 2FA Authenticator, NexGrid P2P Mesh, and Cryptographic Integrity tools are fully operational today.
+        </div>
+      </div>
+      <div class="nv-modal-footer">
+        <button class="nv-btn" type="button" onclick="closeComingSoonModal()">Got it</button>
+      </div>
+    </div>
   </div>
 
   <!-- Bulk Import Dialog Modal -->
@@ -1333,7 +1975,7 @@
         </div>
         <div style="display: flex; gap: 0.75rem; align-items: center; margin-top: 0.25rem;">
           <input type="file" id="desktop-import-file" accept=".csv,.json,.txt" style="display: none;" onchange="handleDesktopImportFile(event)">
-          <button class="nv-btn nv-btn-accent nv-btn-sm" type="button" onclick="$('desktop-import-file').click()">Choose File (.csv, .json)</button>
+          <button class="nv-btn nv-btn-sm" type="button" onclick="$('desktop-import-file').click()">Choose File (.csv, .json)</button>
           <span id="desktop-import-filename" style="font-size: 0.8rem; color: var(--nv-muted);">No file selected</span>
         </div>
         <div>
@@ -1341,7 +1983,7 @@
           <textarea class="nv-input nv-mono" id="desktop-import-textarea" rows="5" placeholder="Paste export data or otpauth:// links here..." oninput="handleDesktopImportTextChange()"></textarea>
         </div>
         <div id="desktop-import-preview-box" style="display: none;">
-          <div style="display: flex; justify-content: space-between; font-size: 0.8rem; font-weight: 600; color: #fff; margin-bottom: 0.4rem;">
+          <div style="display: flex; justify-content: space-between; font-size: 0.8rem; font-weight: 600; color: var(--nv-text-strong); margin-bottom: 0.4rem;">
             <span>Detected Records:</span>
             <span id="desktop-import-count-badge" class="nv-badge success">0 items</span>
           </div>

@@ -1,79 +1,180 @@
 /* ============================================================
-   NextVault Google Material Design 3 (M3 Expressive) Design System
+   NextVault — Bitdefender Total Security Design System
    Universal Design Foundation: Desktop, Mobile, Web, Extension.
-   Google Material You tokens, tonal surface elevation, fluid springs,
-   ergonomic touch targets, and tactile haptic feedback.
+   Authentic Bitdefender Dark Charcoal & Clean Light themes,
+   action blue (#006eff), safe green (#00a859), brand red (#ed1c24),
+   crisp cards, module tiles, toggle switches, and Coming Soon chips.
    ============================================================ */
 
-:root {
-  /* Quiet Ink Neutral Ramp */
-  --nv-bg: #0b0d14;
-  --nv-bg-2: #07080d;
-  --nv-surface-dim: #07080d;
-  --nv-surface: #11141c;
-  --nv-surface-2: #1a1e28;
-  --nv-surface-hover: #1f2533;
-  --nv-surface-active: #252c3d;
-  --nv-surface-container-low: #0d1017;
-  --nv-surface-container: #11141c;
-  --nv-surface-container-high: #161a24;
-  --nv-surface-container-highest: #1c212e;
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
 
-  /* Quiet Elevation Hairlines */
-  --nv-border: rgba(238, 240, 245, 0.08);
-  --nv-border-subtle: rgba(238, 240, 245, 0.04);
-  --nv-border-strong: rgba(238, 240, 245, 0.14);
-  --nv-border-accent: rgba(16, 185, 129, 0.35);
-  --nv-border-active: #10b981;
+  /* Bitdefender Dark Charcoal Neutral Ramp */
+  --nv-bg: #16181e;
+  --nv-bg-2: #1c1f27;
+  --nv-sidebar-bg: #1b1e26;
+  --nv-surface-dim: #13151b;
+  --nv-surface: #222631;
+  --nv-surface-2: #282d3a;
+  --nv-surface-hover: #2e3444;
+  --nv-surface-active: #343b4d;
+  --nv-surface-container-low: #191c23;
+  --nv-surface-container: #222631;
+  --nv-surface-container-high: #282d3a;
+  --nv-surface-container-highest: #303646;
 
-  /* Single Restrained Accent (Emerald) */
-  --nv-primary: #10b981;
-  --nv-primary-hover: #059669;
-  --nv-primary-dim: #059669;
-  --nv-primary-light: rgba(16, 185, 129, 0.10);
-  --nv-primary-container: rgba(16, 185, 129, 0.12);
+  /* Hairlines & Borders */
+  --nv-border: rgba(255, 255, 255, 0.08);
+  --nv-border-subtle: rgba(255, 255, 255, 0.05);
+  --nv-border-strong: rgba(255, 255, 255, 0.15);
+  --nv-border-accent: rgba(0, 110, 255, 0.42);
+  --nv-border-active: #006eff;
+
+  /* Bitdefender Signature Action Blue (Primary Interactive) */
+  --nv-primary: #006eff;
+  --nv-primary-hover: #1a7eff;
+  --nv-primary-dim: #0058cc;
+  --nv-primary-light: rgba(0, 110, 255, 0.14);
+  --nv-primary-container: rgba(0, 110, 255, 0.18);
   --nv-on-primary: #ffffff;
-  --nv-glow-primary: none;
+  --nv-glow-primary: 0 0 0 3px rgba(0, 110, 255, 0.22);
 
-  /* Secondary Accent matches primary to prevent dual-color rainbow glow */
-  --nv-accent: #10b981;
-  --nv-accent-hover: #059669;
-  --nv-accent-light: rgba(16, 185, 129, 0.10);
-  --nv-accent-container: rgba(16, 185, 129, 0.12);
+  /* Bitdefender Protection Safe Green (Success / Protected State) */
+  --nv-safe: #00a859;
+  --nv-safe-bright: #16c774;
+  --nv-safe-light: rgba(0, 168, 89, 0.14);
+  --nv-safe-border: rgba(0, 168, 89, 0.36);
+
+  /* Bitdefender Brand Red (Logo Emblem / Danger / Critical Alert) */
+  --nv-brand-red: #ed1c24;
+  --nv-brand-red-hover: #d4161e;
+  --nv-brand-red-light: rgba(237, 28, 36, 0.14);
+
+  /* Secondary Accent (Bitdefender Blue) */
+  --nv-accent: #006eff;
+  --nv-accent-hover: #1a7eff;
+  --nv-accent-light: rgba(0, 110, 255, 0.14);
+  --nv-accent-container: rgba(0, 110, 255, 0.18);
   --nv-on-accent: #ffffff;
   --nv-glow-accent: none;
 
   /* Semantic State Colors */
-  --nv-danger: #e5484d;
-  --nv-danger-hover: #dc2626;
-  --nv-danger-light: rgba(229, 72, 77, 0.12);
+  --nv-danger: #ed1c24;
+  --nv-danger-hover: #cf151c;
+  --nv-danger-light: rgba(237, 28, 36, 0.14);
   --nv-warning: #f59e0b;
   --nv-warning-hover: #d97706;
-  --nv-warning-light: rgba(245, 158, 11, 0.12);
+  --nv-warning-light: rgba(245, 158, 11, 0.14);
 
-  /* Three Distinct Text Roles */
-  --nv-text: #eef0f5;
-  --nv-text-secondary: #a3a9b8;
-  --nv-muted: #7a8296;
+  /* Coming Soon Pill Tokens */
+  --nv-soon-bg: rgba(245, 158, 11, 0.12);
+  --nv-soon-text: #fbbf24;
+  --nv-soon-border: rgba(245, 158, 11, 0.34);
 
-  --nv-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* Typography Hierarchy */
+  --nv-text: #f1f4f9;
+  --nv-text-strong: #ffffff;
+  --nv-text-secondary: #a7b0c2;
+  --nv-muted: #7e889b;
+
+  /* Input & Terminal */
+  --nv-input-bg: #151820;
+  --nv-input-focus-bg: #12151c;
+  --nv-terminal-bg: #101218;
+  --nv-backdrop: rgba(10, 12, 17, 0.78);
+
+  --nv-font-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", Roboto, "Helvetica Neue", Arial, sans-serif;
   --nv-font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
 
-  /* Nested Radii (Controls 8-10px, Cards 12-14px) */
+  /* Bitdefender Crisp Radii */
   --nv-radius-xs: 4px;
-  --nv-radius-sm: 8px;
-  --nv-radius: 10px;
-  --nv-radius-md: 12px;
-  --nv-radius-lg: 14px;
-  --nv-radius-xl: 18px;
-  --nv-radius-xxl: 22px;
+  --nv-radius-sm: 6px;
+  --nv-radius: 8px;
+  --nv-radius-md: 10px;
+  --nv-radius-lg: 12px;
+  --nv-radius-xl: 14px;
+  --nv-radius-xxl: 16px;
   --nv-radius-pill: 9999px;
 
-  /* Motion & Depth */
+  /* Motion & Elevation */
   --nv-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --nv-ease-emphasized: cubic-bezier(0.22, 1, 0.36, 1);
-  --nv-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  --nv-card-shadow-elevated: 0 4px 16px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --nv-card-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+  --nv-card-shadow-elevated: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+/* ============================================================
+   Bitdefender Clean Light Theme ([data-theme="light"])
+   ============================================================ */
+[data-theme="light"] {
+  color-scheme: light;
+
+  --nv-bg: #f2f4f8;
+  --nv-bg-2: #e9edf4;
+  --nv-sidebar-bg: #ffffff;
+  --nv-surface-dim: #edf0f5;
+  --nv-surface: #ffffff;
+  --nv-surface-2: #f6f8fb;
+  --nv-surface-hover: #eef2f8;
+  --nv-surface-active: #e4ebf5;
+  --nv-surface-container-low: #f7f9fc;
+  --nv-surface-container: #ffffff;
+  --nv-surface-container-high: #eef2f8;
+  --nv-surface-container-highest: #e2e8f2;
+
+  --nv-border: rgba(15, 23, 42, 0.1);
+  --nv-border-subtle: rgba(15, 23, 42, 0.06);
+  --nv-border-strong: rgba(15, 23, 42, 0.18);
+  --nv-border-accent: rgba(0, 110, 255, 0.42);
+  --nv-border-active: #006eff;
+
+  --nv-primary: #006eff;
+  --nv-primary-hover: #0058cc;
+  --nv-primary-dim: #004bb0;
+  --nv-primary-light: rgba(0, 110, 255, 0.1);
+  --nv-primary-container: rgba(0, 110, 255, 0.14);
+  --nv-on-primary: #ffffff;
+  --nv-glow-primary: 0 0 0 3px rgba(0, 110, 255, 0.18);
+
+  --nv-safe: #00944e;
+  --nv-safe-bright: #00a859;
+  --nv-safe-light: rgba(0, 168, 89, 0.11);
+  --nv-safe-border: rgba(0, 168, 89, 0.34);
+
+  --nv-brand-red: #e01a22;
+  --nv-brand-red-hover: #c2141b;
+  --nv-brand-red-light: rgba(224, 26, 34, 0.1);
+
+  --nv-accent: #006eff;
+  --nv-accent-hover: #0058cc;
+  --nv-accent-light: rgba(0, 110, 255, 0.1);
+  --nv-accent-container: rgba(0, 110, 255, 0.14);
+  --nv-on-accent: #ffffff;
+
+  --nv-danger: #dc2626;
+  --nv-danger-hover: #b91c1c;
+  --nv-danger-light: rgba(220, 38, 38, 0.1);
+  --nv-warning: #d97706;
+  --nv-warning-hover: #b45309;
+  --nv-warning-light: rgba(217, 119, 6, 0.12);
+
+  --nv-soon-bg: rgba(217, 119, 6, 0.1);
+  --nv-soon-text: #b45309;
+  --nv-soon-border: rgba(217, 119, 6, 0.3);
+
+  --nv-text: #18202c;
+  --nv-text-strong: #0d131d;
+  --nv-text-secondary: #4a5568;
+  --nv-muted: #64748b;
+
+  --nv-input-bg: #ffffff;
+  --nv-input-focus-bg: #ffffff;
+  --nv-terminal-bg: #141820;
+  --nv-backdrop: rgba(15, 23, 42, 0.45);
+
+  --nv-card-shadow: 0 1px 3px rgba(15, 23, 42, 0.07), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --nv-card-shadow-elevated: 0 8px 20px rgba(15, 23, 42, 0.11);
 }
 
 * { box-sizing: border-box; }
@@ -88,12 +189,11 @@ html, body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Background canvas disabled */
 .nv-canvas, .nv-scanlines::before {
   display: none !important;
 }
 
-/* ---------- Cards & Containers (Material 3 Tonal Elevation) ---------- */
+/* ---------- Bitdefender Cards & Containers ---------- */
 .nv-card {
   position: relative;
   background: var(--nv-surface);
@@ -101,7 +201,7 @@ html, body {
   border-radius: var(--nv-radius-lg);
   padding: 1.25rem 1.4rem;
   box-shadow: var(--nv-card-shadow);
-  transition: background-color 0.15s var(--nv-ease-spring), border-color 0.15s var(--nv-ease-spring);
+  transition: background-color 0.16s var(--nv-ease-spring), border-color 0.16s var(--nv-ease-spring), box-shadow 0.16s ease;
 }
 
 .nv-card-hover:hover {
@@ -114,25 +214,24 @@ html, body {
   transform: scale(0.99);
 }
 
-/* ---------- Buttons (Quiet Industrial Craft) ---------- */
+/* ---------- Bitdefender Buttons ---------- */
 .nv-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
+  gap: 0.45rem;
   font-family: var(--nv-font-sans);
-  font-size: 0.86rem;
-  font-weight: 500;
+  font-size: 0.84rem;
+  font-weight: 600;
   color: var(--nv-on-primary);
   background: var(--nv-primary);
   border: 1px solid transparent;
-  border-radius: var(--nv-radius);
-  padding: 0.5rem 1.1rem;
-  min-height: 38px;
+  border-radius: var(--nv-radius-sm);
+  padding: 0.5rem 1.05rem;
+  min-height: 36px;
   cursor: pointer;
   user-select: none;
-  transition: background-color 0.15s var(--nv-ease-spring), border-color 0.15s var(--nv-ease-spring), transform 0.12s var(--nv-ease-spring);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
   position: relative;
 }
 
@@ -154,14 +253,13 @@ html, body {
 .nv-btn-ghost {
   color: var(--nv-text);
   background: var(--nv-surface-2);
-  border: 1px solid var(--nv-border);
-  box-shadow: none;
+  border: 1px solid var(--nv-border-strong);
 }
 
 .nv-btn-ghost:hover {
   background: var(--nv-surface-hover);
-  border-color: var(--nv-border-strong);
-  color: #fff;
+  border-color: var(--nv-primary);
+  color: var(--nv-text-strong);
 }
 
 .nv-btn-ghost:active {
@@ -172,60 +270,58 @@ html, body {
 .nv-btn-accent, .nv-btn-cyan {
   color: var(--nv-on-accent);
   background: var(--nv-primary);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 .nv-btn-accent:hover, .nv-btn-cyan:hover {
   background: var(--nv-primary-hover);
 }
 
-.nv-btn-accent:active, .nv-btn-cyan:active {
-  transform: scale(0.98);
+.nv-btn-safe {
+  color: #ffffff;
+  background: var(--nv-safe);
+}
+
+.nv-btn-safe:hover {
+  background: var(--nv-safe-bright);
 }
 
 .nv-btn-danger {
   color: #ffffff;
   background: var(--nv-danger);
-  border-radius: var(--nv-radius);
-  box-shadow: none;
+  border-radius: var(--nv-radius-sm);
 }
 
 .nv-btn-danger:hover {
   background: var(--nv-danger-hover);
 }
 
-.nv-btn-danger:active {
-  transform: scale(0.98);
-}
-
 .nv-btn-sm {
-  padding: 0.38rem 0.8rem;
-  font-size: 0.78rem;
-  min-height: 32px;
+  padding: 0.36rem 0.78rem;
+  font-size: 0.76rem;
+  min-height: 30px;
 }
 
 .nv-btn-icon {
-  width: 38px;
-  height: 38px;
-  min-width: 38px;
-  min-height: 38px;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
   padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--nv-radius-pill);
-  background: rgba(255, 255, 255, 0.05);
+  border-radius: var(--nv-radius-sm);
+  background: var(--nv-surface-2);
   border: 1px solid var(--nv-border);
   color: var(--nv-text-secondary);
-  transition: all 0.2s var(--nv-ease-spring);
+  transition: all 0.16s ease;
   cursor: pointer;
 }
 
 .nv-btn-icon:hover {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.1);
+  color: var(--nv-text-strong);
+  background: var(--nv-surface-hover);
   border-color: var(--nv-border-strong);
-  transform: scale(1.05);
 }
 
 .nv-btn-icon:active {
@@ -233,36 +329,34 @@ html, body {
 }
 
 .nv-btn-icon.active-success {
-  background: var(--nv-primary-light);
-  border-color: var(--nv-primary);
-  color: var(--nv-primary);
-  box-shadow: 0 0 12px rgba(0, 229, 153, 0.3);
+  background: var(--nv-safe-light);
+  border-color: var(--nv-safe);
+  color: var(--nv-safe-bright);
 }
 
 .nv-btn-pill {
   border-radius: var(--nv-radius-pill);
 }
 
-/* ---------- Material 3 Inputs & Selects ---------- */
+/* ---------- Inputs & Selects ---------- */
 .nv-input, .nv-textarea, .nv-select {
   width: 100%;
-  background: var(--nv-surface-dim);
-  border: 1px solid var(--nv-border);
-  border-radius: var(--nv-radius);
+  background: var(--nv-input-bg);
+  border: 1px solid var(--nv-border-strong);
+  border-radius: var(--nv-radius-sm);
   color: var(--nv-text);
   font-family: var(--nv-font-sans);
-  font-size: 0.88rem;
-  padding: 0.68rem 1rem;
+  font-size: 0.86rem;
+  padding: 0.62rem 0.9rem;
   outline: none;
-  transition: all 0.2s var(--nv-ease-spring);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
 .nv-select-sm {
   width: auto;
-  padding: 0.38rem 0.75rem;
+  padding: 0.36rem 0.72rem;
   font-size: 0.76rem;
-  background: var(--nv-surface-container);
+  background: var(--nv-surface-2);
   border-radius: var(--nv-radius-sm);
   cursor: pointer;
 }
@@ -273,8 +367,8 @@ html, body {
 
 .nv-input:focus, .nv-textarea:focus, .nv-select:focus {
   border-color: var(--nv-primary);
-  box-shadow: 0 0 0 3px var(--nv-primary-container), inset 0 1px 2px rgba(0, 0, 0, 0.2);
-  background: #090e18;
+  box-shadow: var(--nv-glow-primary);
+  background: var(--nv-input-focus-bg);
 }
 
 .nv-input::placeholder, .nv-textarea::placeholder {
@@ -292,7 +386,7 @@ html, body {
   font-size: 0.75rem;
   font-weight: 600;
   color: var(--nv-text-secondary);
-  margin-bottom: 0.4rem;
+  margin-bottom: 0.38rem;
   letter-spacing: 0.01em;
 }
 
@@ -300,16 +394,17 @@ html, body {
 .nv-badge {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.38rem;
   font-family: var(--nv-font-sans);
-  font-size: 0.72rem;
+  font-size: 0.71rem;
   font-weight: 600;
   color: var(--nv-text-secondary);
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--nv-surface-2);
   border: 1px solid var(--nv-border);
   border-radius: var(--nv-radius-pill);
-  padding: 0.22rem 0.65rem;
+  padding: 0.2rem 0.62rem;
   letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
 .nv-badge .dot {
@@ -319,21 +414,33 @@ html, body {
   background: var(--nv-muted);
 }
 
+.nv-badge.active {
+  color: #ffffff;
+  background: var(--nv-primary);
+  border-color: var(--nv-primary);
+}
+
 .nv-badge.success {
-  color: var(--nv-primary);
-  background: var(--nv-primary-light);
-  border-color: rgba(0, 229, 153, 0.3);
+  color: var(--nv-safe-bright);
+  background: var(--nv-safe-light);
+  border-color: var(--nv-safe-border);
 }
 
 .nv-badge.success .dot {
-  background: var(--nv-primary);
-  box-shadow: 0 0 8px var(--nv-primary);
+  background: var(--nv-safe-bright);
+  box-shadow: 0 0 6px var(--nv-safe);
+}
+
+.nv-badge.info {
+  color: var(--nv-primary);
+  background: var(--nv-primary-light);
+  border-color: var(--nv-border-accent);
 }
 
 .nv-badge.danger {
   color: var(--nv-danger);
   background: var(--nv-danger-light);
-  border-color: rgba(255, 82, 82, 0.3);
+  border-color: rgba(237, 28, 36, 0.34);
 }
 
 .nv-badge.danger .dot {
@@ -343,41 +450,318 @@ html, body {
 .nv-badge.warning {
   color: var(--nv-warning);
   background: var(--nv-warning-light);
-  border-color: rgba(255, 183, 77, 0.3);
+  border-color: rgba(245, 158, 11, 0.34);
 }
 
 .nv-badge.warning .dot {
   background: var(--nv-warning);
 }
 
+/* Bitdefender Coming Soon Chip */
+.bd-coming-soon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.63rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--nv-soon-bg);
+  color: var(--nv-soon-text);
+  border: 1px solid var(--nv-soon-border);
+  white-space: nowrap;
+}
+
+/* ---------- Bitdefender Status Hero Banner ---------- */
+.bd-status-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+  padding: 1.35rem 1.5rem;
+  border-radius: var(--nv-radius-lg);
+  background: linear-gradient(135deg, rgba(0, 168, 89, 0.16) 0%, var(--nv-surface) 60%);
+  border: 1px solid var(--nv-safe-border);
+  box-shadow: var(--nv-card-shadow);
+  margin-bottom: 1.25rem;
+  flex-wrap: wrap;
+}
+
+[data-theme="light"] .bd-status-banner {
+  background: linear-gradient(135deg, rgba(0, 168, 89, 0.12) 0%, #ffffff 55%);
+}
+
+.bd-status-left {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+}
+
+.bd-shield-circle {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--nv-safe);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 6px 20px rgba(0, 168, 89, 0.35);
+}
+
+.bd-status-title {
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--nv-text-strong);
+  margin: 0 0 0.2rem;
+  letter-spacing: -0.015em;
+}
+
+.bd-status-desc {
+  font-size: 0.82rem;
+  color: var(--nv-text-secondary);
+  margin: 0;
+  line-height: 1.45;
+}
+
+/* ---------- Bitdefender Autopilot Recommendation Strip ---------- */
+.bd-autopilot-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  border-radius: var(--nv-radius-lg);
+  background: var(--nv-surface);
+  border: 1px solid var(--nv-border);
+  border-left: 3px solid var(--nv-primary);
+  margin-bottom: 1.25rem;
+  box-shadow: var(--nv-card-shadow);
+  flex-wrap: wrap;
+}
+
+/* ---------- Bitdefender Quick Actions & Module Grid ---------- */
+.bd-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.bd-section-title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--nv-text-strong);
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+
+.bd-section-sub {
+  font-size: 0.76rem;
+  color: var(--nv-muted);
+}
+
+.bd-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1.35rem;
+}
+
+@media (max-width: 860px) {
+  .bd-quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 540px) {
+  .bd-quick-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.bd-quick-tile {
+  background: var(--nv-surface);
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-lg);
+  padding: 1.1rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  text-align: left;
+  cursor: pointer;
+  color: var(--nv-text);
+  box-shadow: var(--nv-card-shadow);
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.bd-quick-tile:hover {
+  transform: translateY(-2px);
+  border-color: var(--nv-primary);
+  box-shadow: var(--nv-card-shadow-elevated);
+}
+
+.bd-quick-tile.coming-soon {
+  border-style: dashed;
+  border-color: var(--nv-border-strong);
+}
+
+.bd-quick-tile.coming-soon:hover {
+  border-color: var(--nv-soon-border);
+}
+
+.bd-tile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.bd-tile-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  background: var(--nv-primary-light);
+  color: var(--nv-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.bd-tile-icon.safe {
+  background: var(--nv-safe-light);
+  color: var(--nv-safe-bright);
+}
+
+.bd-tile-icon.red {
+  background: var(--nv-brand-red-light);
+  color: var(--nv-brand-red);
+}
+
+.bd-tile-icon.muted {
+  background: var(--nv-surface-2);
+  color: var(--nv-muted);
+}
+
+.bd-tile-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--nv-text-strong);
+  margin: 0;
+}
+
+.bd-tile-desc {
+  font-size: 0.76rem;
+  color: var(--nv-muted);
+  line-height: 1.45;
+  margin: 0;
+}
+
+/* Bitdefender Module Cards (Protection / Privacy / Utilities) */
+.bd-module-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.95rem;
+  margin-bottom: 1.35rem;
+}
+
+@media (max-width: 960px) {
+  .bd-module-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .bd-module-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.bd-module-card {
+  background: var(--nv-surface);
+  border: 1px solid var(--nv-border);
+  border-radius: var(--nv-radius-lg);
+  padding: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  box-shadow: var(--nv-card-shadow);
+  transition: border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.bd-module-card:hover {
+  border-color: var(--nv-border-strong);
+  box-shadow: var(--nv-card-shadow-elevated);
+}
+
+.bd-module-card.is-coming-soon {
+  background: var(--nv-surface);
+  opacity: 0.94;
+}
+
+.bd-module-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.bd-module-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--nv-text-strong);
+  margin: 0;
+}
+
+.bd-module-desc {
+  font-size: 0.77rem;
+  color: var(--nv-muted);
+  line-height: 1.48;
+  margin: 0;
+  flex: 1;
+}
+
+.bd-module-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.7rem;
+  margin-top: 0.25rem;
+  border-top: 1px solid var(--nv-border-subtle);
+}
+
 /* ---------- Terminal / Logs ---------- */
 .nv-terminal {
   font-family: var(--nv-font-mono);
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   line-height: 1.6;
-  background: #04060b;
+  background: var(--nv-terminal-bg);
   border: 1px solid var(--nv-border);
   border-radius: var(--nv-radius);
-  padding: 0.9rem 1.15rem;
-  color: var(--nv-text-secondary);
+  padding: 0.85rem 1.05rem;
+  color: #cbd5e1;
   white-space: pre-wrap;
   word-break: break-word;
-  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.6);
 }
 
-.nv-terminal .nv-dim { color: var(--nv-muted); }
+.nv-terminal .nv-dim { color: #7e889b; }
 
 /* ---------- Typography ---------- */
 .nv-title {
   font-weight: 700;
   letter-spacing: -0.015em;
-  color: #ffffff;
+  color: var(--nv-text-strong);
   margin: 0;
 }
 
 .nv-gradient-text {
   color: var(--nv-primary);
-  text-shadow: 0 0 16px rgba(0, 229, 153, 0.3);
 }
 
 /* Tabs */
@@ -392,27 +776,25 @@ html, body {
 .nv-tab {
   font-family: var(--nv-font-sans);
   font-size: 0.82rem;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--nv-muted);
   background: none;
   border: 1px solid transparent;
-  padding: 0.45rem 0.95rem;
+  padding: 0.44rem 0.92rem;
   cursor: pointer;
-  border-radius: var(--nv-radius-pill);
-  transition: all 0.2s var(--nv-ease-spring);
+  border-radius: var(--nv-radius-sm);
+  transition: all 0.16s ease;
 }
 
 .nv-tab:hover {
   color: var(--nv-text);
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--nv-surface-2);
 }
 
 .nv-tab.active {
   color: #ffffff;
-  background: var(--nv-surface-container-high);
-  border-color: rgba(0, 229, 153, 0.3);
-  font-weight: 600;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+  background: var(--nv-primary);
+  border-color: var(--nv-primary);
 }
 
 .nv-tab-content { display: none; }
@@ -425,17 +807,18 @@ html, body {
   margin: 1.25rem 0;
 }
 
-.nv-mono { font-family: var(--nv-font-mono); }
+.nv-mono { font-family: var(--nv-font-mono); font-variant-numeric: tabular-nums; }
 .nv-muted { color: var(--nv-muted); }
 .nv-text-primary { color: var(--nv-primary); }
 .nv-text-accent { color: var(--nv-accent); }
+.nv-text-safe { color: var(--nv-safe-bright); }
 .nv-text-danger { color: var(--nv-danger); }
 
 .nv-empty {
   text-align: center;
-  padding: 3rem 1.25rem;
+  padding: 2.75rem 1.25rem;
   color: var(--nv-muted);
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   line-height: 1.5;
 }
 
@@ -446,10 +829,10 @@ html, body {
   gap: 0.5rem;
   flex-wrap: wrap;
   margin-bottom: 0.85rem;
-  background: rgba(255, 255, 255, 0.02);
-  padding: 0.5rem 0.75rem;
+  background: var(--nv-surface);
+  padding: 0.55rem 0.8rem;
   border-radius: var(--nv-radius);
-  border: 1px solid var(--nv-border-subtle);
+  border: 1px solid var(--nv-border);
 }
 
 .nv-group-card {
@@ -459,22 +842,21 @@ html, body {
   margin-bottom: 0.85rem;
   overflow: hidden;
   box-shadow: var(--nv-card-shadow);
-  transition: all 0.2s var(--nv-ease-spring);
 }
 
 .nv-group-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.75rem 1.15rem;
-  background: var(--nv-bg-2);
+  padding: 0.72rem 1.1rem;
+  background: var(--nv-surface-2);
   border-bottom: 1px solid var(--nv-border);
   font-weight: 600;
-  font-size: 0.85rem;
-  color: #ffffff;
+  font-size: 0.84rem;
+  color: var(--nv-text-strong);
   cursor: pointer;
   user-select: none;
-  transition: background 0.18s ease;
+  transition: background 0.16s ease;
 }
 
 .nv-group-header:hover {
@@ -489,8 +871,8 @@ html, body {
 
 .nv-group-chevron {
   display: inline-block;
-  transition: transform 0.22s var(--nv-ease-spring);
-  font-size: 0.74rem;
+  transition: transform 0.2s ease;
+  font-size: 0.72rem;
   color: var(--nv-muted);
 }
 
@@ -522,13 +904,13 @@ html, body {
   border: none;
 }
 
-/* ---------- Material 3 Modal & Dialogs ---------- */
+/* ---------- Modal & Dialogs ---------- */
 .nv-modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.78);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: var(--nv-backdrop);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -539,16 +921,16 @@ html, body {
 .nv-modal {
   background: var(--nv-surface);
   border: 1px solid var(--nv-border-strong);
-  border-radius: var(--nv-radius-xxl);
+  border-radius: var(--nv-radius-xl);
   width: 100%;
   max-width: 520px;
-  box-shadow: 0 24px 64px -12px rgba(0, 0, 0, 0.8), 0 0 32px rgba(0, 229, 153, 0.1);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
   overflow: hidden;
-  animation: nvModalPop 0.24s var(--nv-ease-spring);
+  animation: nvModalPop 0.2s var(--nv-ease-spring);
 }
 
 @keyframes nvModalPop {
-  from { opacity: 0; transform: scale(0.95) translateY(12px); }
+  from { opacity: 0; transform: scale(0.96) translateY(10px); }
   to { opacity: 1; transform: scale(1) translateY(0); }
 }
 
@@ -556,21 +938,20 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 1.2rem 1.5rem;
+  padding: 1.1rem 1.35rem;
   border-bottom: 1px solid var(--nv-border);
-  background: var(--nv-bg-2);
+  background: var(--nv-surface-2);
 }
 
 .nv-modal-title {
-  font-size: 1.05rem;
+  font-size: 1rem;
   font-weight: 700;
-  color: #ffffff;
+  color: var(--nv-text-strong);
   margin: 0;
-  letter-spacing: -0.01em;
 }
 
 .nv-modal-body {
-  padding: 1.5rem;
+  padding: 1.35rem;
   max-height: calc(85vh - 120px);
   overflow-y: auto;
 }
@@ -579,10 +960,10 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.6rem;
-  padding: 1rem 1.5rem;
+  gap: 0.55rem;
+  padding: 0.95rem 1.35rem;
   border-top: 1px solid var(--nv-border);
-  background: var(--nv-bg-2);
+  background: var(--nv-surface-2);
 }
 
 /* ---------- Password Strength Meter ---------- */
@@ -601,15 +982,15 @@ html, body {
 }
 
 .nv-strength-bar {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--nv-border);
   border-radius: 999px;
-  transition: background 0.22s var(--nv-ease-spring);
+  transition: background 0.2s ease;
 }
 
 .nv-strength-bar.weak { background: var(--nv-danger); }
 .nv-strength-bar.fair { background: var(--nv-warning); }
-.nv-strength-bar.good { background: #38bdf8; }
-.nv-strength-bar.strong { background: var(--nv-primary); box-shadow: 0 0 8px rgba(0, 229, 153, 0.6); }
+.nv-strength-bar.good { background: var(--nv-primary); }
+.nv-strength-bar.strong { background: var(--nv-safe-bright); }
 
 .nv-strength-label {
   font-size: 0.72rem;
@@ -623,10 +1004,9 @@ html, body {
   position: relative;
   width: 100%;
   border-radius: var(--nv-radius-lg);
-  background: #04060a;
+  background: #10131a;
   border: 1px solid var(--nv-border);
   overflow: hidden;
-  box-shadow: inset 0 2px 14px rgba(0, 0, 0, 0.7);
 }
 
 .nv-mesh-canvas {
@@ -641,10 +1021,9 @@ html, body {
   justify-content: space-between;
   gap: 0.75rem;
   flex-wrap: wrap;
-  padding: 0.85rem 1.25rem;
-  background: rgba(14, 20, 34, 0.94);
+  padding: 0.85rem 1.2rem;
+  background: var(--nv-surface-2);
   border-bottom: 1px solid var(--nv-border);
-  backdrop-filter: blur(16px);
 }
 
 .nv-mesh-toast {
@@ -652,18 +1031,18 @@ html, body {
   bottom: 1rem;
   left: 1rem;
   max-width: calc(100% - 2rem);
-  background: rgba(10, 14, 24, 0.96);
-  border: 1px solid rgba(0, 229, 153, 0.45);
+  background: rgba(20, 24, 33, 0.96);
+  border: 1px solid var(--nv-primary);
   border-radius: var(--nv-radius);
-  padding: 0.55rem 1rem;
-  font-size: 0.78rem;
+  padding: 0.55rem 0.95rem;
+  font-size: 0.76rem;
   font-family: var(--nv-font-mono);
-  color: var(--nv-text);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.7);
+  color: #f1f4f9;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
   pointer-events: none;
   opacity: 0;
   transform: translateY(6px);
-  transition: all 0.25s var(--nv-ease-spring);
+  transition: all 0.22s var(--nv-ease-spring);
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -680,30 +1059,30 @@ html, body {
   top: 1rem;
   right: 1rem;
   width: 280px;
-  background: rgba(12, 17, 30, 0.96);
-  border: 1px solid var(--nv-border-strong);
+  background: rgba(24, 28, 38, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--nv-radius);
   padding: 1rem;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.7);
-  backdrop-filter: blur(18px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(14px);
   z-index: 25;
-  transition: all 0.2s ease;
+  color: #f1f4f9;
 }
 
 .nv-pulse-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--nv-primary);
+  background: var(--nv-safe-bright);
   display: inline-block;
-  box-shadow: 0 0 10px var(--nv-primary);
+  box-shadow: 0 0 8px var(--nv-safe);
   animation: nvPulseGlow 2s infinite;
 }
 
 @keyframes nvPulseGlow {
-  0% { transform: scale(0.9); opacity: 0.7; }
-  50% { transform: scale(1.2); opacity: 1; }
-  100% { transform: scale(0.9); opacity: 0.7; }
+  0% { transform: scale(0.9); opacity: 0.75; }
+  50% { transform: scale(1.18); opacity: 1; }
+  100% { transform: scale(0.9); opacity: 0.75; }
 }
 
 /* Universal Pagination */
@@ -712,8 +1091,8 @@ html, body {
   align-items: center;
   justify-content: space-between;
   margin-top: 1rem;
-  padding: 0.65rem 0.85rem;
-  background: var(--nv-bg-2);
+  padding: 0.6rem 0.85rem;
+  background: var(--nv-surface);
   border: 1px solid var(--nv-border);
   border-radius: var(--nv-radius-sm);
   gap: 0.5rem;
@@ -747,12 +1126,12 @@ html, body {
 
 .nv-pagination-btn.active {
   background: var(--nv-primary);
-  color: #0b0d14;
+  color: #ffffff;
   font-weight: 600;
   border-color: var(--nv-primary);
 }
 
-/* ---------- Refined Scrollbars & Focus Rings ---------- */
+/* ---------- Scrollbars & Focus Rings ---------- */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
@@ -763,24 +1142,23 @@ html, body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.18);
+  background: rgba(126, 136, 155, 0.25);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(16, 185, 129, 0.45);
+  background: rgba(0, 110, 255, 0.55);
 }
 
 :focus-visible {
-  outline: 2px solid rgba(16, 185, 129, 0.7);
+  outline: 2px solid var(--nv-primary);
   outline-offset: 2px;
 }
 
-/* ---------- Smooth Page & Card Transitions ---------- */
 @keyframes nvFadeUp {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(5px);
   }
   to {
     opacity: 1;
@@ -789,15 +1167,15 @@ html, body {
 }
 
 .nv-fade-up {
-  animation: nvFadeUp 0.22s var(--nv-ease-spring);
+  animation: nvFadeUp 0.2s var(--nv-ease-spring);
 }
 
-/* ---------- Tactile Toggle Switch (.nv-switch) ---------- */
+/* ---------- Bitdefender Tactile Toggle Switch (.nv-switch) ---------- */
 .nv-switch {
   position: relative;
   display: inline-block;
-  width: 44px;
-  height: 24px;
+  width: 42px;
+  height: 22px;
   flex-shrink: 0;
   cursor: pointer;
 }
@@ -812,48 +1190,51 @@ html, body {
 .nv-switch-slider {
   position: absolute;
   inset: 0;
-  background: rgba(148, 163, 184, 0.2);
+  background: rgba(126, 136, 155, 0.28);
   border: 1px solid var(--nv-border-strong);
   border-radius: 999px;
-  transition: background-color 0.2s var(--nv-ease-spring), border-color 0.2s var(--nv-ease-spring);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
 .nv-switch-slider::before {
   content: "";
   position: absolute;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   left: 2px;
   top: 50%;
   transform: translateY(-50%);
   border-radius: 50%;
-  background: #cbd5e1;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
-  transition: transform 0.22s var(--nv-ease-spring), background-color 0.2s ease;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transition: transform 0.2s var(--nv-ease-spring);
 }
 
 .nv-switch input:checked + .nv-switch-slider {
-  background: rgba(16, 185, 129, 0.28);
-  border-color: rgba(16, 185, 129, 0.75);
+  background: var(--nv-safe);
+  border-color: var(--nv-safe);
 }
 
 .nv-switch input:checked + .nv-switch-slider::before {
   transform: translate(20px, -50%);
-  background: #10b981;
-  box-shadow: 0 0 10px rgba(16, 185, 129, 0.55);
+}
+
+.nv-switch input:disabled + .nv-switch-slider {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .nv-switch input:focus-visible + .nv-switch-slider {
-  box-shadow: 0 0 0 3px var(--nv-primary-container);
+  box-shadow: var(--nv-glow-primary);
 }
 
-/* ---------- Background Daemon Notification Preview Card ---------- */
+/* ---------- Background Daemon Preview Card ---------- */
 .nv-daemon-notif-preview {
-  background: linear-gradient(135deg, #0b1220 0%, #111c2e 100%);
-  border: 1px solid rgba(16, 185, 129, 0.32);
-  border-radius: 12px;
+  background: var(--nv-surface-2);
+  border: 1px solid var(--nv-safe-border);
+  border-left: 3px solid var(--nv-safe);
+  border-radius: var(--nv-radius);
   padding: 0.8rem 0.95rem;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
@@ -870,15 +1251,14 @@ html, body {
   font-size: 0.74rem;
   font-style: italic;
   font-weight: 500;
-  color: #34d399;
-  letter-spacing: 0.01em;
+  color: var(--nv-safe-bright);
   line-height: 1.4;
 }
 
 .nv-daemon-notif-meta {
   font-family: var(--nv-font-mono);
   font-size: 0.68rem;
-  color: #94a3b8;
+  color: var(--nv-muted);
   line-height: 1.4;
 }
 
@@ -897,22 +1277,22 @@ html, body {
 }
 
 .nv-stat-card {
-  background: linear-gradient(180deg, rgba(22, 26, 36, 0.95) 0%, rgba(17, 20, 28, 0.98) 100%);
+  background: var(--nv-surface);
   border: 1px solid var(--nv-border);
   border-radius: var(--nv-radius-md);
   padding: 0.85rem 1rem;
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  gap: 0.25rem;
   cursor: pointer;
   text-align: left;
   box-shadow: var(--nv-card-shadow);
-  transition: transform 0.16s var(--nv-ease-spring), border-color 0.16s ease, background-color 0.16s ease;
+  transition: transform 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .nv-stat-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(16, 185, 129, 0.42);
+  border-color: var(--nv-primary);
   background: var(--nv-surface-hover);
 }
 
@@ -927,13 +1307,14 @@ html, body {
 .nv-stat-value {
   font-size: 1.3rem;
   font-weight: 700;
-  color: #ffffff;
+  color: var(--nv-text-strong);
   font-family: var(--nv-font-mono);
+  font-variant-numeric: tabular-nums;
   line-height: 1.15;
 }
 
 .nv-stat-sub {
-  font-size: 0.68rem;
+  font-size: 0.69rem;
   color: var(--nv-text-secondary);
 }
 
@@ -947,9 +1328,30 @@ html, body {
   font-size: 0.66rem;
   font-weight: 600;
   color: var(--nv-muted);
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--nv-surface-2);
   border: 1px solid var(--nv-border-strong);
   border-radius: 5px;
   line-height: 1.2;
   white-space: nowrap;
+}
+
+/* ---------- Theme Switch Pill ---------- */
+.bd-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.32rem 0.65rem;
+  border-radius: var(--nv-radius-sm);
+  background: var(--nv-surface-2);
+  border: 1px solid var(--nv-border);
+  color: var(--nv-text-secondary);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.bd-theme-toggle:hover {
+  color: var(--nv-text-strong);
+  border-color: var(--nv-primary);
 }

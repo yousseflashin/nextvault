@@ -1,14 +1,14 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" type="image/png" href="icon.png">
-  <title>NextVault Password Manager</title>
+  <title>NextVault Total Security</title>
   <link rel="stylesheet" href="cyber/cyber.css">
   <style>
     body {
-      width: 340px;
+      width: 360px;
       margin: 0;
       padding: 0;
       background: var(--nv-bg);
@@ -19,43 +19,63 @@
 
     .nv-popup {
       padding: 0.9rem;
-      background: radial-gradient(circle at top right, rgba(16, 185, 129, 0.08), transparent 55%);
     }
 
     .nv-popup-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding-bottom: 0.7rem;
+      padding-bottom: 0.75rem;
       border-bottom: 1px solid var(--nv-border);
       margin-bottom: 0.75rem;
+      gap: 0.5rem;
     }
 
     .nv-popup-brand {
       display: flex;
       align-items: center;
       gap: 0.5rem;
-      color: white;
+      color: var(--nv-text-strong);
+    }
+
+    .nv-popup-mark {
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      background: var(--nv-brand-red);
+      padding: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 3px 10px rgba(237, 28, 36, 0.32);
+      flex-shrink: 0;
+    }
+
+    .nv-popup-mark img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
     }
 
     .nv-popup-title {
-      font-weight: 700;
-      font-size: 0.95rem;
-      letter-spacing: -0.01em;
+      font-weight: 800;
+      font-size: 0.96rem;
+      letter-spacing: -0.02em;
+      color: var(--nv-text-strong);
     }
 
     .nv-popup-title span {
-      color: var(--nv-primary);
+      color: var(--nv-brand-red);
     }
 
-    /* Top Tabs */
+    /* Bitdefender Segmented Nav */
     .popup-nav {
       display: flex;
-      gap: 0.25rem;
-      background: var(--nv-bg-2);
+      gap: 0.2rem;
+      background: var(--nv-surface);
       border: 1px solid var(--nv-border);
       border-radius: var(--nv-radius-sm);
-      padding: 2px;
+      padding: 3px;
       margin-bottom: 0.85rem;
     }
 
@@ -64,32 +84,35 @@
       background: transparent;
       border: none;
       color: var(--nv-muted);
-      padding: 0.35rem 0.5rem;
-      border-radius: 4px;
-      font-size: 0.75rem;
-      font-weight: 500;
+      padding: 0.38rem 0.35rem;
+      border-radius: 5px;
+      font-size: 0.72rem;
+      font-weight: 600;
       cursor: pointer;
       text-align: center;
       transition: all 0.15s ease;
     }
 
     .popup-nav-btn:hover {
-      color: var(--nv-text);
+      color: var(--nv-text-strong);
     }
 
     .popup-nav-btn.active {
-      color: #fff;
-      background: var(--nv-surface);
-      font-weight: 600;
+      color: #ffffff;
+      background: var(--nv-primary);
     }
 
     .nv-popup-status {
-      font-size: 0.72rem;
+      font-size: 0.7rem;
+      font-weight: 600;
       color: var(--nv-muted);
-      margin-bottom: 0.75rem;
-      display: flex;
+      display: inline-flex;
       align-items: center;
-      gap: 0.4rem;
+      gap: 0.35rem;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--nv-surface);
+      border: 1px solid var(--nv-border);
     }
 
     .nv-popup-status .dot {
@@ -100,18 +123,20 @@
     }
 
     .nv-popup-status.connected {
-      color: var(--nv-primary);
+      color: var(--nv-safe-bright);
+      background: var(--nv-safe-light);
+      border-color: var(--nv-safe-border);
     }
 
     .nv-popup-status.connected .dot {
-      background: var(--nv-primary);
-      box-shadow: 0 0 8px var(--nv-primary);
+      background: var(--nv-safe-bright);
+      box-shadow: 0 0 6px var(--nv-safe);
     }
 
     .nv-popup-input, .nv-popup-textarea {
       width: 100%;
-      background: var(--nv-bg-2);
-      border: 1px solid var(--nv-border);
+      background: var(--nv-input-bg);
+      border: 1px solid var(--nv-border-strong);
       border-radius: var(--nv-radius-sm);
       color: var(--nv-text);
       font-family: var(--nv-font-sans);
@@ -120,12 +145,12 @@
       outline: none;
       margin-bottom: 0.5rem;
       box-sizing: border-box;
-      transition: border-color 0.15s;
+      transition: border-color 0.15s ease;
     }
 
     .nv-popup-input:focus, .nv-popup-textarea:focus {
       border-color: var(--nv-primary);
-      background: #0d1320;
+      box-shadow: var(--nv-glow-primary);
     }
 
     .nv-popup-textarea {
@@ -139,7 +164,7 @@
       width: 100%;
       font-family: var(--nv-font-sans);
       font-size: 0.78rem;
-      font-weight: 500;
+      font-weight: 600;
       color: #ffffff;
       background: var(--nv-primary);
       border: 1px solid transparent;
@@ -151,17 +176,23 @@
     }
 
     .nv-popup-btn:hover {
-      background: var(--nv-primary-dim);
+      background: var(--nv-primary-hover);
+    }
+
+    .nv-popup-btn:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
     }
 
     .nv-popup-btn.ghost {
       color: var(--nv-text);
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid var(--nv-border);
+      background: var(--nv-surface);
+      border: 1px solid var(--nv-border-strong);
     }
 
     .nv-popup-btn.ghost:hover {
-      background: rgba(255, 255, 255, 0.09);
+      background: var(--nv-surface-hover);
+      border-color: var(--nv-primary);
     }
 
     .nv-popup-btn.danger {
@@ -170,7 +201,7 @@
     }
 
     .nv-popup-btn.danger:hover {
-      background: #dc2626;
+      background: var(--nv-danger-hover);
     }
 
     .nv-popup-divider {
@@ -184,12 +215,12 @@
       font-size: 0.72rem;
       line-height: 1.45;
       color: var(--nv-text);
-      background: #080c14;
+      background: var(--nv-surface);
       border: 1px solid var(--nv-border);
       border-radius: var(--nv-radius-sm);
       padding: 0.5rem 0.65rem;
       min-height: 2.8rem;
-      max-height: 6rem;
+      max-height: 6.5rem;
       overflow-y: auto;
       word-break: break-all;
       white-space: pre-wrap;
@@ -208,6 +239,30 @@
       animation: nvFadeUp 0.18s var(--nv-ease-spring);
     }
 
+    .bd-shield-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.6rem;
+      padding: 0.62rem 0.75rem;
+      background: var(--nv-surface);
+      border: 1px solid var(--nv-border);
+      border-radius: var(--nv-radius-sm);
+      margin-bottom: 0.45rem;
+    }
+
+    .bd-shield-row-title {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--nv-text-strong);
+    }
+
+    .bd-shield-row-sub {
+      font-size: 0.68rem;
+      color: var(--nv-muted);
+      margin-top: 1px;
+    }
+
     .nv-popup-hint {
       font-size: 0.64rem;
       color: var(--nv-muted);
@@ -215,12 +270,11 @@
       margin-top: 0.65rem;
       padding-top: 0.55rem;
       border-top: 1px solid var(--nv-border-subtle);
-      letter-spacing: 0.01em;
     }
 
     .nv-popup-hint strong {
-      color: #34d399;
-      font-weight: 500;
+      color: var(--nv-safe-bright);
+      font-weight: 600;
       font-style: italic;
     }
   </style>
@@ -229,19 +283,25 @@
   <div class="nv-popup">
     <div class="nv-popup-header">
       <div class="nv-popup-brand">
-        <img src="icon.png" alt="NextVault" style="width: 20px; height: 20px; border-radius: 4px; object-fit: contain;">
+        <div class="nv-popup-mark">
+          <img src="icon.png" alt="NextVault">
+        </div>
         <span class="nv-popup-title">Next<span>Vault</span></span>
       </div>
-      <div class="nv-popup-status" id="status" style="margin-bottom: 0;">
-        <span class="dot"></span>
-        <span id="status-text">Disconnected</span>
+      <div style="display: flex; align-items: center; gap: 0.35rem;">
+        <button class="bd-theme-toggle" id="ext-theme-btn" type="button" title="Switch Dark/Light Theme" style="padding: 2px 6px; font-size: 0.7rem;">☀</button>
+        <div class="nv-popup-status" id="status">
+          <span class="dot"></span>
+          <span id="status-text">Disconnected</span>
+        </div>
       </div>
     </div>
 
-    <!-- Top Navigation Menu -->
+    <!-- Bitdefender Navigation Menu -->
     <nav class="popup-nav">
       <button class="popup-nav-btn active" data-view="vault" id="nav-vault-btn">Vault</button>
       <button class="popup-nav-btn" data-view="generator" id="nav-gen-btn">Generator</button>
+      <button class="popup-nav-btn" data-view="shield" id="nav-shield-btn">Web Shield</button>
       <button class="popup-nav-btn" data-view="settings" id="nav-settings-btn">Settings</button>
     </nav>
 
@@ -263,9 +323,9 @@
       <label style="font-size: 0.72rem; color: var(--nv-muted); margin-bottom: 0.35rem; display: block;">
         Password Length: <span id="pwd-len-val">24</span> characters
       </label>
-      <input type="range" id="pwd-length-range" min="12" max="64" value="24" style="width: 100%; margin-bottom: 0.75rem;">
+      <input type="range" id="pwd-length-range" min="12" max="64" value="24" style="width: 100%; margin-bottom: 0.75rem; accent-color: var(--nv-primary);">
 
-      <input class="nv-popup-input nv-mono" id="gen-pwd-display" readonly style="font-size: 0.85rem; font-weight: 600; text-align: center;">
+      <input class="nv-popup-input nv-mono" id="gen-pwd-display" readonly style="font-size: 0.85rem; font-weight: 700; text-align: center;">
 
       <div style="display: flex; gap: 0.4rem;">
         <button class="nv-popup-btn" id="generate-pw" type="button" style="flex: 1;">Generate New</button>
@@ -273,7 +333,43 @@
       </div>
     </div>
 
-    <!-- Page 3: Settings View -->
+    <!-- Page 3: Bitdefender Web Shield (UI Preview — Coming Soon) -->
+    <div id="view-shield" class="popup-view">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.6rem;">
+        <span style="font-weight: 700; font-size: 0.82rem; color: var(--nv-text-strong);">TrafficLight Web Protection</span>
+        <span class="bd-coming-soon">Coming Soon</span>
+      </div>
+
+      <div class="bd-shield-row">
+        <div>
+          <div class="bd-shield-row-title">Anti-Phishing Filter</div>
+          <div class="bd-shield-row-sub">Blocks deceptive login pages &amp; credential theft</div>
+        </div>
+        <label class="nv-switch" title="Coming soon"><input type="checkbox" disabled><span class="nv-switch-slider"></span></label>
+      </div>
+
+      <div class="bd-shield-row">
+        <div>
+          <div class="bd-shield-row-title">Malicious URL Blocker</div>
+          <div class="bd-shield-row-sub">Stops malware downloads &amp; drive-by exploits</div>
+        </div>
+        <label class="nv-switch" title="Coming soon"><input type="checkbox" disabled><span class="nv-switch-slider"></span></label>
+      </div>
+
+      <div class="bd-shield-row">
+        <div>
+          <div class="bd-shield-row-title">Anti-Tracker Shield</div>
+          <div class="bd-shield-row-sub">Blocks ad &amp; fingerprinting scripts</div>
+        </div>
+        <label class="nv-switch" title="Coming soon"><input type="checkbox" disabled><span class="nv-switch-slider"></span></label>
+      </div>
+
+      <div style="font-size: 0.7rem; color: var(--nv-muted); text-align: center; margin-top: 0.5rem;">
+        Browser Web Shield modules are UI previews and will activate in a future release.
+      </div>
+    </div>
+
+    <!-- Page 4: Settings View -->
     <div id="view-settings" class="popup-view">
       <label style="font-size: 0.72rem; color: var(--nv-muted); margin-bottom: 4px; display: block;">
         Account Bootstrap Token (JSON):
